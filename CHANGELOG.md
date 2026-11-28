@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+- Records take 8 bytes less: a header of one word instead of two (no length word; SPEC §20.12). A record of five
+  INT fields is 48 bytes instead of 64 on Linux x86-64 and 48 instead of 56 on ARM64. `bench/workload` (1,000,000
+  sales, an M4): peak memory 156 → 140 MB, the same time and the same files. Both collectors scan a block from its
+  second word, so a record's first field is seen; an ARRAY's length word, scanned too, is no address
+  - *Why:* a record's length word was read by nothing once the prelude went through the record contract (v4.18's
+    first part): two million records of the workload carried 16 MB of it
+
 - Records have a contract of their own, apart from ARRAY's: the prelude makes a record in one place
   (`__nihil_rec_new`) and reads a field with `__nihil_rec_get(r, i)`, an ARRAY's load without the limit (a record's
   length word is no longer read by anything), and the compiler finds a record's header word at one offset

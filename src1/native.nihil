@@ -386,7 +386,7 @@ __nihil_gc_mark_block(b = 0) {
         __bytes > 32768 { __nihil_gc_live_large = __nihil_gc_live_large + __bytes; }
         :;
     }
-    __bytes <= 32768 { __nihil_gc_mark_range(b + 16, b + __bytes); :; }
+    __bytes <= 32768 { __nihil_gc_mark_range(b + 8, b + __bytes); :; }   // from b + 8: a record's first field (an ARRAY's length: no address)
     __sp = __nihil_c32("getpagesize");
     __vec = __nihil_c("malloc", 65536);
     __end = b + __bytes;
@@ -397,7 +397,7 @@ __nihil_gc_mark_block(b = 0) {
         __nihil_c32("mincore", __chunk, __n * __sp, __vec) != 0 {
             __nihil_gc_live_large = __nihil_gc_live_large + __n * __sp;
             __from = __chunk;
-            __chunk == b { __from = b + 16; }
+            __chunk == b { __from = b + 8; }
             __nihil_gc_mark_range(__from, __chunk + __n * __sp);
         } || {
             __i = 0;
@@ -406,7 +406,7 @@ __nihil_gc_mark_block(b = 0) {
                     __nihil_gc_live_large = __nihil_gc_live_large + __sp;
                     __from = __chunk + __i * __sp;
                     __to = __from + __sp;
-                    __from == b { __from = b + 16; }
+                    __from == b { __from = b + 8; }
                     __nihil_gc_mark_range(__from, __to);
                 }
                 __i = __i + 1;
@@ -1349,12 +1349,15 @@ __nihil_rt_rec_parse(t = 0, at = 0, schema = 0) {
         __nihil_rt_sch = schema;
         __nihil_rt_sch_words = __words;
     }
-    __rec = __nihil_rt_alloc_raw(__nihil_rt_sch_words);    // every word written below (a STRING's
-    __rec == 0 { __rec = __nihil_addr([0 ; __nihil_rt_sch_words]); }   // last one, and the room left, zeroed)
-    __nihil_poke8(__rec - 8, __nf);
+    __w1 = __nihil_rt_sch_words - 1;                    // the block of an ARRAY of words - 1, from its length
+    __w1 < 0 { __w1 = 0; }                              // word on (a record's header is 8 bytes)
+    __rec = __nihil_rt_alloc_raw(__w1);                 // every word written below (a STRING's
+    __rec == 0 { __rec = __nihil_addr([0 ; __w1]); }    // last one, and the room left, zeroed)
+    __rec = __rec - 8;
+    __nihil_poke8(__rec, 0);
     __flags = __nihil_peek(schema + 8 + 16 * __nf);   // its model's tag (SPEC §20.12)
     __nihil_rt_sch_words == __nf { __flags = __flags | 4; }   // no STRING: no address in it, ever (the collector skips its words)
-    __nihil_poke8(__rec - 16, __nihil_peek(__rec - 16) | __flags);
+    __nihil_poke8(__rec - 8, __nihil_peek(__rec - 8) | __flags);
     __next = __rec + 8 * __nf;
     __slot = __rec;
     __fs = schema + 8;
