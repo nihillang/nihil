@@ -8,10 +8,9 @@
 #
 # A package says its version in VERSION: the tag's, or VERSION+nightly.COMMIT otherwise.
 #
-# The Mac's compiler comes from the Linux one: stage 1 built on Linux emits its own x86-64 code
-# with a map, and the macOS job translates it to ARM64 (docs/macos-arm64.md). The macOS job then
-# checks the fixed point (the translated compiler emits the same bytes as the Linux one) and
-# runs the test suite natively.
+# The Mac's compiler is built straight into ARM64 (-native) from the latest release's
+# (macos/ci-native.sh, docs/macos-arm64.md): its fixed point, the test suite in three ways, and the
+# x86-64 code it emits for itself, which must be the same bytes as the Linux job's.
 name: release
 
 on:
@@ -51,10 +50,8 @@ jobs:
       - name: Build and test
         run: make && make test1 && make fixedpoint
 
-      - name: The compiler's own code and map, and the translator's, for the Mac
-        run: |
-          printf -- '-map %s/src1/nihilc1.nihil\n' "$PWD" | build/nihilc1 > build/nihilc1.x86 2> build/nihilc1.map
-          printf -- '-map %s/macos/translate.nihil\n' "$PWD" | build/nihilc1 > build/translate.x86 2> build/translate.map
+      - name: The compiler's own x86-64 code, which the Mac's compiler must emit too
+        run: printf -- '-map %s/src1/nihilc1.nihil\n' "$PWD" | build/nihilc1 > build/nihilc1.x86 2> build/nihilc1.map
 
       - name: The IDE server
         run: ./nihilc1.sh ide/server.nihil build/ide-server
@@ -67,7 +64,6 @@ jobs:
           NIHIL_URL="file://$PWD/dist/out/nihil-linux-x86_64.tar.gz" NIHIL_HOME="$RUNNER_TEMP/nihil" NIHIL_BIN="$RUNNER_TEMP/bin" sh site/install.sh
           printf '%s\n' '@ "std:json.nihil";' '>> json_bool(true) + " Hello, Nihil!\n";' > "$RUNNER_TEMP/hello.nihil"
           test "$("$RUNNER_TEMP/bin/nihil" run "$RUNNER_TEMP/hello.nihil")" = "true Hello, Nihil!"
-          test "$(NIHIL_TRANSLATE=1 "$RUNNER_TEMP/bin/nihil" run "$RUNNER_TEMP/hello.nihil")" = "true Hello, Nihil!"
 
       - name: The installed IDE compiles and runs a program
         run: dist/test-ide.sh "$RUNNER_TEMP/bin/nihil"
@@ -88,8 +84,6 @@ jobs:
           path: |
             build/nihilc1.x86
             build/nihilc1.map
-            build/translate.x86
-            build/translate.map
             build/prelude_text.nihil
             build/native_text.nihil
             build/std_text.nihil
@@ -118,54 +112,20 @@ jobs:
           name: linux
           path: linux
 
-      # the translator (macos/translate.nihil): a seed (the latest release compiles it) translates the
-      # Linux job's x86-64 code of it, and the translator that comes out translates itself the same way
-      - name: The translator, from a seed
+      # the compiler straight into ARM64 from the latest release's native compiler (checked against its
+      # .sha256), built again by itself to a fixed point, then the tests: as usual, -O0, and with the
+      # collector under pressure
+      - name: The compiler straight into ARM64 (-native), its fixed point and the tests
         run: |
           mkdir -p build/macos
           cp linux/prelude_text.nihil linux/native_text.nihil linux/std_text.nihil build/
-          clang -O2 -arch arm64 -Wno-unused-result -c arm64/rt.c -o build/macos/rt.o
-          NIHIL_SEED_URL=https://github.com/nihillang/nihil/releases/latest/download/nihil-macos-arm64.tar.gz macos/seed.sh build/macos/translate-seed
-          printf '%s\n%s\n%s\n' linux/translate.x86 linux/translate.map build/macos/translate.s | build/macos/translate-seed
-          clang -arch arm64 -o build/macos/translate build/macos/translate.s build/macos/rt.o
-          printf '%s\n%s\n%s\n' linux/translate.x86 linux/translate.map build/macos/translate2.s | build/macos/translate
-          cmp build/macos/translate.s build/macos/translate2.s
-          cp macos/translate.nihil build/macos/translate.nihil
+          bash macos/ci-native.sh
+          cp build/macos/ci2 build/macos/nihilc1-native
 
-      - name: The compiler translated to ARM64
+      - name: The Mac's compiler emits the same x86-64 bytes as Linux's
         run: |
-          printf '%s\n%s\n%s\n' linux/nihilc1.x86 linux/nihilc1.map build/macos/nihilc1.s | build/macos/translate
-          clang -arch arm64 -o build/macos/nihilc1-native build/macos/nihilc1.s build/macos/rt.o
-
-      - name: Fixed point (the Mac's compiler emits the same bytes as Linux's)
-        run: |
-          printf -- '-map %s/src1/nihilc1.nihil\n' "$PWD" | build/macos/nihilc1-native > build/macos/c2.x86 2> /dev/null
-          cmp linux/nihilc1.x86 build/macos/c2.x86
-
-      # since v4.13 the compiler compiles itself, and every program, straight into ARM64 (-native,
-      # its runtime written in Nihil, src1/native.nihil); the translated one above is its seed. The
-      # translator stays in the package one more version, for NIHIL_TRANSLATE=1
-      - name: The compiler, straight into ARM64 (-native), and its fixed point
-        run: |
-          printf -- '-native %s/src1/nihilc1.nihil\n' "$PWD" | build/macos/nihilc1-native > build/macos/n1.s
-          clang -arch arm64 -o build/macos/nihilc1-n1 build/macos/n1.s
-          printf -- '-native %s/src1/nihilc1.nihil\n' "$PWD" | build/macos/nihilc1-n1 > build/macos/n2.s
-          cmp build/macos/n1.s build/macos/n2.s
-          printf -- '-map %s/src1/nihilc1.nihil\n' "$PWD" | build/macos/nihilc1-n1 > build/macos/c3.x86 2> /dev/null
+          printf -- '-map %s/src1/nihilc1.nihil\n' "$PWD" | build/macos/nihilc1-native > build/macos/c3.x86 2> /dev/null
           cmp linux/nihilc1.x86 build/macos/c3.x86
-          cp build/macos/nihilc1-n1 build/macos/nihilc1-native
-
-      - name: Tests, compiled straight into ARM64 (the default way)
-        run: |
-          bash macos/test-native-c.sh | tee build/macos/tests-native.txt
-          grep -q ' 0 failed, 0 did not link, 0 did not compile' build/macos/tests-native.txt
-          NIHIL_O0=1 bash macos/test-native-c.sh | tee build/macos/tests-native-o0.txt
-          grep -q ' 0 failed, 0 did not link, 0 did not compile' build/macos/tests-native-o0.txt
-
-      - name: Tests, translated (NIHIL_TRANSLATE=1)
-        run: |
-          bash macos/test-native.sh | tee build/macos/tests.txt
-          grep -q ' 0 failed' build/macos/tests.txt
 
       - name: The IDE server
         run: macos/nihil-native ide/server.nihil build/macos/ide-server
@@ -174,11 +134,11 @@ jobs:
         run: macos/ide-app/build.sh build/macos
 
       - name: Package
-        run: dist/package.sh macos-arm64 dist/out build/macos/nihilc1-native build/macos/rt.o build/macos/translate build/macos/ide-server "build/macos/Nihil IDE.app"
+        run: dist/package.sh macos-arm64 dist/out build/macos/nihilc1-native build/macos/ide-server "build/macos/Nihil IDE.app"
 
       - name: The package's programs start on macOS 11 and later
         run: |
-          for b in build/macos/nihilc1-native build/macos/translate build/macos/ide-server; do
+          for b in build/macos/nihilc1-native build/macos/ide-server; do
             vtool -show-build "$b" | grep -q 'minos 11.0' || { vtool -show-build "$b"; exit 1; }
           done
 

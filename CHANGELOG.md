@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+- macOS: the translator of the x86-64 code to ARM64 (`NIHIL_TRANSLATE=1`, `macos/translate.nihil`) and its C runtime
+  (`arm64/rt.c`) are gone, as announced: every program, and the compiler itself, is compiled straight into ARM64
+  (`-native`), the way `nihil` has worked by default since v4.13. `NIHIL_TRANSLATE=1` now prints a note and compiles
+  the native way. The release workflow builds the Mac's compiler from the latest release's native compiler
+  (`macos/ci-native.sh`) instead of translating the Linux one, and still checks that it emits the same x86-64 bytes;
+  `macos/dev.sh` and `macos/same-bytes.sh` build the compiler natively. The package is smaller: no `translate`, no `rt.o`
+
 - Contributing: issue forms (a bug report, a proposal), a pull request checklist, and the Developer Certificate of
   Origin: each commit of a pull request is signed off (`git commit -s`), checked by the `dco` workflow
 

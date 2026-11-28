@@ -9,7 +9,11 @@
 #                                    -O0, and compares the x86-64 output, the map, the messages and
 #                                    the exit status, byte for byte
 #
-# The corpus: tests/, tests/stage1/, the compiler itself, the translator, the assembler, the IDE's
+# The candidate is built straight into ARM64 (-native) by the reference. The x86-64 output is compared
+# because it is the one the Linux checks prove too; the ARM64 backend has its own checks
+# (macos/test-native-c.sh, macos/ci-native.sh).
+#
+# The corpus: tests/, tests/stage1/, the compiler itself, the assembler, the IDE's
 # server, bench/, examples/, site/. EXTRA="a.nihil b.nihil" adds programs of your own.
 #   JOBS=N   parallel compilations (default: the number of CPUs)
 set -u
@@ -22,17 +26,15 @@ fi
 [ -x "$ref" ] || { echo "same-bytes: no reference; run macos/same-bytes.sh --baseline first" >&2; exit 2; }
 w=$(mktemp -d)
 trap 'rm -rf "$w"' EXIT
-[ -f build/macos/rt.o ] && [ build/macos/rt.o -nt arm64/rt.c ] || clang -O2 -arch arm64 -Wno-unused-result -c arm64/rt.c -o build/macos/rt.o
 make -s build/prelude_text.nihil build/native_text.nihil build/std_text.nihil
 
-# the candidate: src1/ as it is now, compiled by the reference
-printf '%s\n' "-map $PWD/src1/nihilc1.nihil" | "$ref" > "$w/c.x86" 2> "$w/c.map" ||
-    { grep -v '^nihil-map' "$w/c.map" >&2; echo "same-bytes: src1/ does not compile" >&2; exit 1; }
-printf '%s\n%s\n%s\n' "$w/c.x86" "$w/c.map" "$w/c.s" | build/macos/translate 2> "$w/t.err" || { cat "$w/t.err" >&2; exit 1; }
-clang -arch arm64 -o "$w/cand" "$w/c.s" build/macos/rt.o || exit 1
+# the candidate: src1/ as it is now, compiled straight into ARM64 by the reference
+printf '%s\n' "-native $PWD/src1/nihilc1.nihil" | "$ref" > "$w/c.s" 2> "$w/c.msg" ||
+    { cat "$w/c.msg" >&2; echo "same-bytes: src1/ does not compile" >&2; exit 1; }
+clang -arch arm64 -o "$w/cand" "$w/c.s" || exit 1
 cp "$w/cand" build/macos/nihilc1-cand
 
-ls tests/*.nihil tests/stage1/*.nihil src1/nihilc1.nihil macos/translate.nihil asm/asm.nihil \
+ls tests/*.nihil tests/stage1/*.nihil src1/nihilc1.nihil asm/asm.nihil \
    ide/server.nihil bench/*.nihil examples/*.nihil site/*.nihil ${EXTRA:-} 2> /dev/null > "$w/corpus"
 
 one() {   # one program, one option: the same output from both compilers?

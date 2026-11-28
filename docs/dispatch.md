@@ -170,7 +170,7 @@ PR 2, dispatch:
 - `?p.label()` and `?{ … }` with an error inside a replacement; locals kept with and without `-O0`;
 - errors: a replacement with other parameter types or count, another return type (also inferred
   late, also never called);
-- macOS: `macos/test-native.sh`.
+- macOS: `macos/test-native-c.sh`.
 
 ## 8. Effort
 

@@ -825,7 +825,7 @@ error_json(rel = "", l = "") {
 }
 
 COMPILE_MS = 0;
-MAC = false;                // macOS: native ARM64 executables (nihilc1.sh builds them with macos/nihil)
+MAC = false;                // macOS: native ARM64 executables (nihilc1.sh builds them with macos/nihil-native)
 COMPILE_ERRORS = "";        // a JSON array
 
 // compiles project/rel into bin; true if it worked
