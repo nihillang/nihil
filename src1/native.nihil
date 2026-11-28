@@ -232,6 +232,8 @@ __nihil_rt_alloc_raw(n = 0) {
     __nihil_gc_child != 0 { __nihil_poke(__nihil_str_at(__nihil_gc_marked), __o, 1); }
     __nihil_poke8(__p, 0);                                // (its header: no flags yet)
     __nihil_poke8(__p + 8, n);
+    __q = __p + 16 + 8 * n;                               // the class's room past the n words, zeroed: the
+    * __q < __e { __nihil_poke8(__q, 0); __q = __q + 8; } // mark reads the whole block (an old address there would keep its object)
     : __p + 16;
 }
 
