@@ -46,6 +46,8 @@
       <p class="sub">Linux on x86_64, and macOS on Apple silicon with the Xcode Command Line Tools
         (<code>xcode-select --install</code>). On Windows, use WSL. No sudo: it installs into <code>~/.nihil</code>.</p>
 <pre>curl -fsSL https://nihil-lang.dev/install.sh | sh</pre>
+      <p>Or with Homebrew:</p>
+<pre>brew install nihillang/tap/nihil</pre>
       <p>Then:</p>
 <pre>printf '%s\n' '&gt;&gt; "Hello, Nihil!\n";' &gt; hello.nihil
 nihil run hello.nihil        # compile and run: Hello, Nihil!
