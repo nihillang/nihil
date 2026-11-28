@@ -6,6 +6,14 @@ before v2.0.
 
 ## Unreleased
 
+- Tables: writing a record takes its usual fields (INT from 0 to 10^8 − 1, BOOL, STRING that fits) in a function that
+  calls nothing, so its values stay in registers, and the rest (FLOAT, a field that does not fit) goes on from the
+  first such field as before; reading one, the table calls the native parse straight away, one call a record
+  instead of three; the same bytes and the same errors
+  - *Why:* The error messages made the whole of `rec_put` call other functions, so every field's type, width and value
+    went through memory. `bench/workload`'s table, 1,000,000 sales, on an M4 with `-native`: written 43 → 39 ms,
+    read 37 → 35.5 ms; 5% fewer instructions for the whole run
+
 - `-native` (macOS): a program of more than about 1 MiB of code is assembled (its conditional jumps that do not reach their target, 1 MiB at most, become the opposite jump over a plain `b`); a comparison with a small constant takes its immediate form (`cmp x24, #0`, `cmn x0, #1`)
   - *Why:* The error stubs and the runtime's routines sit at the program's end: in a larger program, clang stopped with
     "fixup value out of range" (a top level of 6,500 lines had 151 such jumps). Smaller programs come out the same

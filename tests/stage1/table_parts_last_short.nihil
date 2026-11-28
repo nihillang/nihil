@@ -1,0 +1,10 @@
+// the last line without its "\n" (one byte short of a whole line), after more than one part: its size
+// is still checked in the last part (a wrong line: the same error as reading it whole)
+R = @[a: INT(1)];
+F = "build/tparts_ls.dat";
+rows = [R() ; 524288];
+i = 0;
+* i < 524288 { rows[i] = R(1); i = i + 1; }
+@>> F, rows;
+@>> F, (@ F) + "1X";
+>> $(#(R @ F));
