@@ -5,19 +5,26 @@
 `nihil` on a Mac compiles every program with `-native` (section "-native" below): the compiler
 writes the whole program as ARM64 assembly, its runtime included (written in Nihil,
 `src1/native.nihil`), and clang assembles and links it with the system's library alone. No
-translator, no `arm64/rt.c`. The package's compiler is built the same way, and it compiles itself
-to the same assembly (fixed point, in the release workflow). Its programs, and the package's own,
+translator, no C runtime. The package's compiler is built the same way, from the latest release's
+native compiler, and it compiles itself to the same assembly (fixed point, in the release workflow
+and on every push and pull request: `macos/ci-native.sh`). Its programs, and the package's own,
 run on macOS 11 and later (`-mmacosx-version-min=11.0`; without it clang stamps the build machine's
 version).
 
     macos/nihil-native prog.nihil [out]   what `nihil` does (./nihilc1.sh too, in the repository)
     macos/test-native-c.sh                tests/ and tests/stage1/ this way (NIHIL_O0=1, NIHIL_GC_TORTURE=1)
+    macos/ci-native.sh                    the compiler from the latest release's, its fixed point, the tests
+    macos/dev.sh [TEST…]                  src1/ built natively, then the named tests of tests/stage1/
+    macos/same-bytes.sh                   a refactor's guard: the x86-64 output, byte for byte, against a reference
 
-`NIHIL_TRANSLATE=1 nihil …` keeps the way before v4.13, the translator of the next section, in
-v4.13 to v4.15, in case a program needs it (tell us). In v4.16 the translator and `arm64/rt.c`
-leave the package.
+Bootstrapping a Mac: `macos/ci-native.sh` downloads the latest release's package (checked against
+its `.sha256`) and starts from its native compiler; `NIHIL_SEED=path` starts from another one.
 
-## Before v4.13 (NIHIL_TRANSLATE=1): native through a translator
+The translator of the next section (`NIHIL_TRANSLATE=1`, `macos/translate.nihil`, `arm64/rt.c`)
+was kept from v4.13 to v4.15 in case a program needed it, and left in v4.16. The sections below
+keep its design as history; its files are in the repository up to the tag `v4.15.0`.
+
+## History, v4.5 to v4.15: native through a translator (removed in v4.16)
 
 Instead of a second backend in the compiler (the plan below), the x86-64 code the compiler
 already emits is **translated** to ARM64 assembly. The compiler emits a closed set of about 180
@@ -69,11 +76,11 @@ instruction, and the compiler itself is translated the same way: there is a nati
   memory pressure). The Linux runtime (`src/runtime.asm`) has the same risk with swap: mincore
   says 0 for a swapped page there.
 
-Bootstrapping a new Mac: `build/macos/nihilc1-native` comes from translating the output of
+Bootstrapping a new Mac, then: `build/macos/nihilc1-native` came from translating the output of
 `printf -- "-map src1/nihilc1.nihil\n" | build/nihilc1` (Linux), once; after that the Mac
-rebuilds its compiler by itself (`macos/nihil src1/nihilc1.nihil build/macos/nihilc1-native`).
+rebuilt its compiler by itself.
 
-## Next: the compiler writes ARM64 itself (branch arm64-backend)
+## History: the compiler writes ARM64 itself (branch arm64-backend, v4.13)
 
 Every instruction the compiler emits is an operation (`src1/40_emit.nihil`: `op_load`, `op_push`,
 `op_ld`, `op_jcc` … about 60 kinds, `OP_*` in `src1/00_data.nihil`), noted in a ring that the

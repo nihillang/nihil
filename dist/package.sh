@@ -2,7 +2,7 @@
 # dist/package.sh — builds a release package of Nihil for one platform:
 #
 #   dist/package.sh linux-x86_64 OUTDIR NIHILC1 IDE_SERVER
-#   dist/package.sh macos-arm64  OUTDIR NIHILC1_NATIVE RT_O TRANSLATE IDE_SERVER [IDE_APP]
+#   dist/package.sh macos-arm64  OUTDIR NIHILC1_NATIVE IDE_SERVER [IDE_APP]
 #
 # IDE_SERVER is ide/server.nihil compiled for the platform (`nihil ide`); with the IDE go its
 # page, SPEC.md, NIHIL-AGENTS.md (the short reference the IDE gives its agents), the examples and the
@@ -13,7 +13,7 @@
 #   NIHIL_PACKAGE_VERSION   the version the package says it is (default: VERSION), e.g. 4.2.4+nightly.10b3a6f
 set -eu
 cd "$(dirname "$0")/.."
-[ $# -ge 3 ] || { echo "usage: dist/package.sh linux-x86_64|macos-arm64 OUTDIR COMPILER [RT_O]" >&2; exit 2; }
+[ $# -ge 3 ] || { echo "usage: dist/package.sh linux-x86_64|macos-arm64 OUTDIR COMPILER IDE_SERVER [IDE_APP]" >&2; exit 2; }
 platform=$1
 outdir=$2
 version=${NIHIL_PACKAGE_VERSION:-$(cat VERSION)}
@@ -43,14 +43,12 @@ case $platform in
         chmod 755 "$root/libexec/nihil/nihilc1" "$root/libexec/nihil/ide-server"
         ;;
     macos-arm64)
-        [ $# -ge 6 ] || { echo "macos-arm64 needs NIHILC1_NATIVE, RT_O, TRANSLATE and IDE_SERVER" >&2; exit 2; }
+        [ $# -ge 4 ] || { echo "macos-arm64 needs NIHILC1_NATIVE and IDE_SERVER" >&2; exit 2; }
         cp "$3" "$root/libexec/nihil/nihilc1-native"
-        cp "$5" "$root/libexec/nihil/translate"                           # macos/translate.nihil, built
-        cp "$6" "$root/libexec/nihil/ide-server"
-        chmod 755 "$root/libexec/nihil/nihilc1-native" "$root/libexec/nihil/translate" "$root/libexec/nihil/ide-server"
-        cp "$4" "$root/libexec/nihil/rt.o"
+        cp "$4" "$root/libexec/nihil/ide-server"
+        chmod 755 "$root/libexec/nihil/nihilc1-native" "$root/libexec/nihil/ide-server"
         # IDE_APP: "Nihil IDE.app" from macos/ide-app/build.sh, the window of `nihil ide`
-        if [ $# -ge 7 ]; then cp -R "$7" "$root/libexec/nihil/Nihil IDE.app"; fi
+        if [ $# -ge 5 ]; then cp -R "$5" "$root/libexec/nihil/Nihil IDE.app"; fi
         ;;
     *)
         echo "unknown platform: $platform" >&2

@@ -43,4 +43,4 @@ body:
     id: more
     attributes:
       label: Anything else
-      description: Does it happen with `-O0`? With NIHIL_TRANSLATE=1 on a Mac? Since which version?
+      description: Does it happen with `-O0` (NIHIL_O0=1)? Since which version?

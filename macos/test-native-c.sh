@@ -1,7 +1,7 @@
 #!/bin/bash
 # test-native-c.sh — the test battery (tests/ and tests/stage1/) compiled straight into ARM64 by the
 # compiler (-native), its runtime Nihil (src1/native.nihil), linked with libSystem alone. Compared with
-# each test's .out, .code and .stderr (SPEC §13), as macos/test-native.sh does.
+# each test's .out, .code and .stderr (SPEC §13).
 #   NIHIL_O0=1: no optimizations; NIHILC1_NATIVE=path: another native compiler
 #   VERBOSE=1: the link errors in full
 cd "$(dirname "$0")/.."
