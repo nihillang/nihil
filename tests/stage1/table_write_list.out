@@ -1,0 +1,9 @@
+60000
+true
+caught: field 'name' of P does not fit in STRING(20): the text has 34 bytes
+60000 n59999
+0
+       1a                          2.0
+       2b                          3.0
+caught: could not write 'build': it is a directory
+caught: could not write 'build/bad': the path has a zero byte

@@ -6,6 +6,12 @@ before v2.0.
 
 ## Unreleased
 
+- Tables: `@>> path, list;` writes a LIST of records straight from its items, the same file and the same errors as
+  `@>> path, list.array();`, without copying them into an ARRAY first. `bench/workload` writes its sales that way:
+  peak memory 165 → 157 MB at 1,000,000 sales, about 1% fewer cycles (an M4)
+  - *Why:* `.array()` made a second ARRAY of a million pointers only to hand it to the writer, and a LIST was refused
+    with a message that did not say why
+
 ## v4.16.0
 
 macOS is native only: the translator of the x86-64 code to ARM64 and its C runtime leave, as announced in

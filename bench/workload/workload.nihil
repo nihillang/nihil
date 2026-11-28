@@ -73,7 +73,7 @@ phase("generate");
 
 // 2. table: written (atomically, synced) and read back
 FILE = DIR + "/sales.dat";
-@>> FILE, sales.array();
+@>> FILE, sales;
 rows = SALE @ FILE;
 phase("table");
 

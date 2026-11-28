@@ -378,15 +378,32 @@ __nihil_table_text(rows = [0], schema = [0], names = "", model = "") {
 // What allocates once the temporary is open (FLOAT fields' text) can still run out of memory and
 // leave it behind, as a kill does.
 __nihil_table_write(path = "", rows = [0], schema = [0], names = "", model = "") {
+    __nihil_table_write_n(path, rows, #rows, schema, names, model);
+}
+
+// @>> path, list : the same, from the list's items as they are (no copy into an ARRAY first)
+__nihil_table_write_list(path = "", l = 0, schema = [0], names = "", model = "") {
+    __ll = __nihil_arr_at(l);
+    __nihil_table_write_n(path, __nihil_arr_at(__ll[2]), __ll[0], schema, names, model);
+}
+
+// the first n records of rows (a list's items have room past its count)
+__nihil_table_write_n(path = "", rows = [0], n = 0, schema = [0], names = "", model = "") {
     __w = __nihil_rec_width(schema) + 1;
-    __nihil_size_mul(#rows, __w);
+    __nihil_size_mul(n, __w);
     !__nihil_path_ok(path) || #path > 4064 {
+        n < #rows {
+            __r = [0 ; n];
+            __j = 0;
+            n { __r[__j] = rows[__j]; __j = __j + 1; }
+            rows = __r;
+        }
         @>> path, __nihil_table_text(rows, schema, names, model);
         :;
     }
     __per = 1048576 / __w;
     __per < 1 { __per = 1; }
-    __k = #rows;
+    __k = n;
     __k > __per { __k = __per; }
     __buf = __nihil_bytes(__k * __w);              // every part's, the first the largest
     __bad = __nihil_table_part(rows, 0, __k, schema, names, model, __buf, __w);
@@ -394,12 +411,12 @@ __nihil_table_write(path = "", rows = [0], schema = [0], names = "", model = "")
     __tmp = path + ".nihil-tmp." + __nihil_int_text(__nihil_syscall([39])) + "\0";       // getpid
     __p = path + "\0";
     __fd = __nihil_syscall([257, -100, __nihil_addr(__tmp), 0x241, 420]);   // O_WRONLY | O_CREAT | O_TRUNC
-    __fd < 0 { __nihil_table_refused(path, __fd, rows, __k, schema, names, model, __buf, __w, __per); }
+    __fd < 0 { __nihil_table_refused(path, __fd, rows, n, __k, schema, names, model, __buf, __w, __per); }
     __e = 0;
     __i = 0;
-    * __e == 0 && __i < #rows {
+    * __e == 0 && __i < n {
         __i > 0 {                                     // the next part (the first is made)
-            __k = #rows - __i;
+            __k = n - __i;
             __k > __per { __k = __per; }
             __bad = __nihil_table_part(rows, __i, __k, schema, names, model, __buf, __w);
             __bad >= 0 {
@@ -423,15 +440,15 @@ __nihil_table_write(path = "", rows = [0], schema = [0], names = "", model = "")
     __e == 0 { __e = __nihil_syscall([82, __nihil_addr(__tmp), __nihil_addr(__p)]); }   // rename
     __e >= 0 { :; }
     __nihil_syscall([87, __nihil_addr(__tmp)]);                                 // unlink
-    __nihil_table_refused(path, __e, rows, __i, schema, names, model, __buf, __w, __per);
+    __nihil_table_refused(path, __e, rows, n, __i, schema, names, model, __buf, __w, __per);
 }
 
 // the system refused the write (e = -errno) with records from made on not yet checked: a field of
 // theirs that does not fit is the error, as when the whole text was made first; else the runtime's
-__nihil_table_refused(path = "", e = 0, rows = [0], made = 0, schema = [0], names = "", model = "", buf = "", w = 0, per = 0) {
+__nihil_table_refused(path = "", e = 0, rows = [0], n = 0, made = 0, schema = [0], names = "", model = "", buf = "", w = 0, per = 0) {
     __i = made;
-    * __i < #rows {
-        __k = #rows - __i;
+    * __i < n {
+        __k = n - __i;
         __k > per { __k = per; }
         __bad = __nihil_table_part(rows, __i, __k, schema, names, model, buf, w);
         __bad >= 0 { __nihil_rec_put(rows[__bad], schema, names, model, buf, 0); }

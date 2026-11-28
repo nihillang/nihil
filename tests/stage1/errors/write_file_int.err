@@ -1,1 +1,1 @@
-'@>>' needs the text as a STRING, a record or an ARRAY of records, but the expression is INT
+'@>>' needs the text as a STRING, a record or an ARRAY of records (or a LIST of records), but the expression is INT
