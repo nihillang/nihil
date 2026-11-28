@@ -6,6 +6,22 @@ before v2.0.
 
 ## Unreleased
 
+## v4.15.0
+
+Tables are read and written several fields at once, maps and sorting take fewer calls, a division by a constant becomes
+a multiplication, and on a Mac a program of more than 1 MiB of code is assembled. `bench/workload` (1,000,000 sales, an
+M4, the release packages one after the other) went from 175 to 139 ms: 0.9 times C (151 ms) and 0.5 times Go (263 ms);
+from v4.12, 286 ms, it is twice as fast. The same program's peak memory went from 149 to 157 MB. In a real program
+(a planogram generator of about 1 GB), the gain is 1 to 3%: its time goes elsewhere. The ARM64 backend is now checked
+on every push and pull request (`macos/ci-native.sh`). The translator of the x86-64 code (`NIHIL_TRANSLATE=1`) stays
+until v4.16.
+
+- macOS: every push and pull request builds the compiler straight into ARM64 from the latest release's, checks its
+  fixed point and runs the tests as usual, without optimizations and with the collector under pressure
+  (`macos/ci-native.sh`, the `macos-native` job of `tests.yml`)
+  - *Why:* Until now only the release workflow ran the ARM64 checks: a change could break the Mac's backend and be
+    seen only at the next release
+
 - Tables: writing a record takes its usual fields (INT from 0 to 10^8 − 1, BOOL, STRING that fits) in a function that
   calls nothing, so its values stay in registers, and the rest (FLOAT, a field that does not fit) goes on from the
   first such field as before; reading one, the table calls the native parse straight away, one call a record
