@@ -10,6 +10,11 @@ before v2.0.
   and starts from runs of 8 sorted by insertion: 1,000,000 records sorted 30% faster by an INT key (97 → 68 ms on an
   M4) and 26% by a STRING key (273 → 203 ms); the same stable order.
 
+- maps: `m[k] = (m[k] || d) + e;` with a STRING key finds its slot inside the one call (the hash and the look-up
+  written out, the same slots as before) instead of calling the look-up, which called the hash
+  - *Why:* Three calls a sale became one. `bench/workload`'s units by product name over 1,000,000 sales: 16 → 13 ms on
+    an M4 with `-native`; the map phase 38 → 35 ms
+
 - On a Mac (`-native`), a division or rest by a constant that is not a power of 2 becomes a multiplication
   (`smulh`, Granlund and Montgomery: the smallest multiplier that fits, loaded once before the loop), and writing a
   number in decimal takes one division per digit, not two: a chain of `x / 10` and `x % 10` 35% faster (0.20 → 0.13
