@@ -32,8 +32,8 @@ main() {
     esac
 
     if [ "$platform" = macos-arm64 ]; then
-        # translating and linking programs needs clang and objdump
-        if ! xcode-select -p >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1 || ! command -v objdump >/dev/null 2>&1; then
+        # assembling and linking programs needs clang (the IDE's disassembly view also uses objdump, from the same tools)
+        if ! xcode-select -p >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1; then
             fail "Nihil on macOS needs the Xcode Command Line Tools: run 'xcode-select --install', then this installer again"
         fi
     fi
