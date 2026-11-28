@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 fail() { echo "linux-arm64/ci.sh: $*" >&2; exit 1; }
 [ $# -eq 1 ] && [ -f "$1" ] || fail "usage: linux-arm64/ci.sh SEED.s"
 command -v as >/dev/null && command -v ld >/dev/null || fail "needs as and ld (binutils)"
+make -s build/std_text.nihil build/prelude_text.nihil build/native_text.nihil
 d=build/linux-arm64
 mkdir -p $d
 build() { as -o "$2.o" "$1" && ld -static -o "$2" "$2.o"; }
