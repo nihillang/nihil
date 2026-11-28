@@ -10,6 +10,11 @@ before v2.0.
   and starts from runs of 8 sorted by insertion: 1,000,000 records sorted 30% faster by an INT key (97 → 68 ms on an
   M4) and 26% by a STRING key (273 → 203 ms); the same stable order.
 
+- On a Mac (`-native`), a division or rest by a constant that is not a power of 2 becomes a multiplication
+  (`smulh`, Granlund and Montgomery: the smallest multiplier that fits, loaded once before the loop), and writing a
+  number in decimal takes one division per digit, not two: a chain of `x / 10` and `x % 10` 35% faster (0.20 → 0.13
+  s on an M4), `bench/workload`'s JSON phase 11 → 10 ms.
+
 - `-native` (macOS): `v[] = x`, `v[i]` and `v[i] = x` on a LIST are done in place when the list has room or the index is
   within it, calling the prelude only to grow the list or to report the index; an allocation takes the next block of
   a run of free ones instead of looking for one each time
