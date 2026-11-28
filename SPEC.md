@@ -943,7 +943,9 @@ are checked at compile time: a misspelled field is a compile error.
 - `@>> path, r;` / `@>> path, rows;` write a record or a table, and `@+>> path,
   r;` appends records (§8.1.1): the text is `$r` or `$rows`. `@>> path, rows;`
   writes it about 1 MB at a time, so the whole text is never in memory; the file,
-  its atomicity and the errors are those of `@>> path, $rows;`.
+  its atomicity and the errors are those of `@>> path, $rows;`. A LIST of records
+  (§28) is written the same way, from its items as they are: `@>> path, list;`
+  gives the file of `@>> path, list.array();` without the copy (v4.17).
 
 A value that does not fit (`INT(3)` holding `1234`, a 61-byte text in a
 `STRING(50)`, a STRING with a line break) ends the program when it is written,
@@ -1838,6 +1840,8 @@ all = lines.array();                   // the items as a new ARRAY
   (§21), called on such a copy: `v.join(", ")`, `v.sort()`, `v.contains(x)`,
   `v.to_json()`, the queries of an ARRAY of records. Each call copies, so inside a
   loop over many items take `v.array()` once, before it.
+- `@>> path, v;` writes a LIST of records as a table (§20) straight from its
+  items, with no copy.
 - Lists cannot be compared, joined with `+`, printed whole or turned into text
   with `$`; they can be the values of a MAP, but not the elements of an ARRAY or
   of another list. `name[] = value;` on an ARRAY is a compile error: its size is

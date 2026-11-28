@@ -742,6 +742,13 @@ cmd_write_file(kind = 0) {
         expect(';', "';'");
         :;
     }
+    kind == T_WRITE_FILE && is_list(t) && is_rec(list_elem(t)) {
+        op_push(R_AX);                        // a LIST of records: its items, written the same way
+        push_model(list_elem(t) >> 8);
+        call_prelude("__nihil_table_write_list", 40);
+        expect(';', "';'");
+        :;
+    }
     is_rec(t) || is_rec_array(t) {
         emit_rec_text(t);                  // a record or a table: its fixed-width text
         t = TYPE_STR;
@@ -759,7 +766,10 @@ write_file_arg(t = 0, op = "", what = "", pi = 0, pl = 0, pn = 0, pli = 0) {
     error_start();
     put_str("'"); put_str(op); put_str("' needs "); put_str(what);
     put_str(" as a STRING");
-    what == "the text" { put_str(", a record or an ARRAY of records"); }
+    what == "the text" {
+        put_str(", a record or an ARRAY of records");
+        op == "@>>" { put_str(" (or a LIST of records)"); }
+    }
     put_str(", but the expression is ");
     put_type(t);
     t == TYPE_STR | TYPE_OPT { put_str(" (give a fallback: x || \"\")"); }

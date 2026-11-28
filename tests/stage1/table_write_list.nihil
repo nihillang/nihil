@@ -1,0 +1,22 @@
+// @>> path, list: a LIST of records written from its items as they are (__nihil_table_write_list),
+// no copy into an ARRAY: the same file and the same errors as @>> path, list.array()
+P = @[id: INT(8); name: STRING(20); v: FLOAT(10)];
+ps = [P() ; *];
+i = 0;
+* i < 60000 { ps[] = P(i, "n" + $i, 1.5); i = i + 1; }     // room for 65536: past the count stays out
+f = "build/table_write_list.dat";
+@>> f, ps;
+>> $#(P @ f) + "\n";
+>> $(@ f == $ps.array()) + "\n";
+ps[59999].name = "a name much too long for the field";
+?{ @>> f, ps; } || { >> "caught: " + ?! + "\n"; }
+>> $#(P @ f) + " " + (P @ f)[59999].name + "\n";          // the file before it, whole
+@>> f, [P() ; *];
+>> $#(@ f) + "\n";
+small = [P() ; *100];
+small[] = P(1, "a", 2.0);
+small[] = P(2, "b", 3.0);
+@>> f, small;
+>> @ f;
+?{ @>> "build", small; } || { >> "caught: " + ?! + "\n"; }        // rename over a directory
+?{ @>> "build/bad\0name", small; } || { >> "caught: " + ?! + "\n"; }   // the text first, then the runtime's write
