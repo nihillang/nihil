@@ -930,6 +930,10 @@ unit_slots(lo = 0, hi = 0, top = false) {
             cur_op = i;
             (k == OP_IMM || k == OP_IMMS || k == OP_IMM64) && lbit(r) != 0 && d > 0 { cst_note(v, w); }
             (k == OP_CMPI || k == OP_MULI) && d > 0 && (v > 4095 || v < -4095) { cst_note(v, w); }
+            // a division by a constant: its multiplier (div_magic), four instructions at each use, so
+            // weighed four times (one loop deep is then enough to pay a saved register)
+            k == OP_CALL_RT && (v == RT_DIV || v == RT_MOD) && d > 0 && i > lo && op_k[i - 1] == OP_IMM
+                    && op_r[i - 1] == R_CX && div_by(op_v[i - 1]) { cst_note(div_magic(op_v[i - 1]), 4 * w); }
             jump = k == OP_JMP || k == OP_JCC || k == OP_JCC8;
             jump && lab_op[o] <= i && n_backs < BACKS { back_t[n_backs] = lab_op[o]; back_j[n_backs] = i; n_backs = n_backs + 1; }
             jump && lab_op[o] <= i && n_backs >= BACKS { promote_off = true; }
@@ -1585,6 +1589,52 @@ a_rotate(j = 0, i = 0) {
 // the division at operation i (rax / cv, cv a power of 2) is of a multiple of cv: it comes right
 // after `x % c == 0 {` (c a multiple of cv), on the way where it held, and divides the same x —
 // rax ← x ; rcx ← c ; rest ; rcx ← 0 ; cmp ; jne ; rax ← x ; rcx ← cv ; division, no way in between
+// a division by the constant d (2 < d < 2^62, not a power of 2) as a multiplication (Granlund and
+// Montgomery, 1994, theorem 5.1): with m = 2^(63+l) / d + 1 and 2^(63+l) < m·d <= 2^(63+l) + 2^l,
+// n / d = (smulh(n, m) >> (l - 1)) - (n >> 63) for every n. The smallest l that keeps that bound
+// gives m below 2^63 (smulh takes it as it is: div_add false); with none below L = ceil(log2 d),
+// m from l = L is in [2^63, 2^64), the INT it wraps to negative, and n is added to smulh's result
+// (div_add). The quotient is worked out a bit at a time: the rest stays below d, the quotient wraps.
+// a divisor div_magic takes: 2 < d < 2^62, not a power of 2 (those are shifts)
+div_by(d = 0) { : d > 2 && d < (1 << 62) && (d & (d - 1)) != 0; }
+
+// the constant the division waiting for rcx divides by (rcx's constant, or the register that holds one), or 0
+div_const() {
+    pend_k[R_CX] == 2 { : pend_v[R_CX]; }
+    pend_k[R_CX] != 1 || !promote { : 0; }
+    q = 0;
+    * q < n_cst { cst_r[q] != 0 && cst_r[q] == pend_v[R_CX] { : cst_v[q]; } q = q + 1; }
+    : 0;
+}
+
+div_sh = 0;
+div_add = false;
+div_magic(d = 0) {
+    lb = 0;
+    * (1 << lb) < d { lb = lb + 1; }
+    l = 1;
+    * l <= lb {
+        q = 0;
+        r = 0;
+        b = 63 + l;
+        * b >= 0 {
+            r = r + r;
+            b == 63 + l { r = r + 1; }
+            q = q + q;
+            r >= d { r = r - d; q = q + 1; }
+            b = b - 1;
+        }
+        // (below L: q < 2^63 / (d / 2^l) < 2^63 - 1, so m = q + 1 is a positive INT)
+        l == lb || d - r <= (1 << l) {
+            div_sh = l - 1;
+            div_add = l == lb;                 // (there m >= 2^63, and the bound always holds: d <= 2^l)
+            : q + 1;
+        }
+        l = l + 1;
+    }
+    : 0;
+}
+
 div_exact(i = 0, cv = 0) {
     i < 8 { : false; }
     j = i - 7;
@@ -1795,6 +1845,32 @@ arm_lazy(i = 0) {
         || {
             a_ins("and x16, x16, #0x"); a_hex(0 - cv); a_nl();
             a_ins("sub "); a_x(d); a_str(", "); a_x(a); a_str(", x16"); a_nl();
+        }
+        dest_done(R_AX, d);
+        pend_k[R_DX] = 0;
+        : 1 + sk;
+    }
+    // by another constant (positive, below 2^62): div_magic's multiplication, the rest by msub
+    k == OP_CALL_RT && (v == RT_DIV || v == RT_MOD) && div_by(div_const()) {
+        cv = div_const();
+        m = div_magic(cv);
+        a = srcr(R_AX);
+        d = dest_of(i, R_AX);
+        sk = skip;
+        mr = cst_reg(m);                       // (the multiplier in its register, loaded before the loop)
+        mr == 0 { a_imm(17, m); mr = 17; }
+        a_ins("smulh x16, "); a_x(a); a_str(", "); a_x(mr); a_nl();
+        div_add { a_ins("add x16, x16, "); a_x(a); a_nl(); }
+        div_sh > 0 { a_ins("asr x16, x16, #"); a_num(div_sh); a_nl(); }
+        v == RT_DIV {
+            dest_clear(R_AX, d);
+            a_ins("add "); a_x(d); a_str(", x16, "); a_x(a); a_str(", lsr #63"); a_nl();
+        } || {
+            a_ins("add x16, x16, "); a_x(a); a_str(", lsr #63"); a_nl();
+            cr = cst_reg(cv);
+            cr == 0 { a_imm(17, cv); cr = 17; }
+            dest_clear(R_AX, d);
+            a_ins("msub "); a_x(d); a_str(", x16, "); a_x(cr); a_str(", "); a_x(a); a_nl();
         }
         dest_done(R_AX, d);
         pend_k[R_DX] = 0;
