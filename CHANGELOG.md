@@ -14,6 +14,12 @@ before v2.0.
     several times a record. `bench/workload`'s table written from 1,000,000 sales: 56 → 45 ms on an M4 with `-native`
     (−6% cycles for the whole program, though 3% more instructions)
 
+- `-native` (macOS): reading a table, an INT field of up to 8 bytes, right-aligned, is read in one go (its 8 bytes at
+  once: blanks and digits by masks, the value by three multiplications) instead of a byte at a time, and the record is
+  taken from the allocation run without zeroing it first (every word is written right after)
+  - *Why:* The byte loops miss their branch prediction once a field (the blanks and digits change from row to row).
+    `bench/workload`'s whole run, 1,000,000 sales: 634 → 598 M cycles on an M4
+
 - `sort(key)` copies the keys once, each beside its element's index, merges those pairs (one loop per kind of key)
   and starts from runs of 8 sorted by insertion: 1,000,000 records sorted 30% faster by an INT key (97 → 68 ms on an
   M4) and 26% by a STRING key (273 → 203 ms); the same stable order.
