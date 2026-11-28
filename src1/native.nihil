@@ -212,6 +212,29 @@ __nihil_rt_alloc(n = 0) {
     : __p + 16;
 }
 
+// alloc(n) without zeroing its words, for a caller that writes all of them before any other
+// allocation (rt_rec_parse): the run's next block, or 0 when the run is empty (the caller then
+// takes the usual way, zeroed)
+__nihil_rt_alloc_raw(n = 0) {
+    __nihil_gc_arena == 0 || n < 0 || n > 62 { : 0; }
+    __b = n * 8 + 16;
+    __a = __nihil_gc_allocated + __b;
+    __a > __nihil_gc_threshold { : 0; }
+    __c = __nihil_peekb(__nihil_gc_cls + (__b >> 3));
+    __r = __nihil_gc_run + 16 * __c;
+    __p = __nihil_peek(__r);
+    __e = __p + __nihil_peek(__nihil_gc_csize + 8 * __c);
+    __e > __nihil_peek(__r + 8) { : 0; }
+    __nihil_poke8(__r, __e);
+    __nihil_gc_allocated = __a;
+    __o = 4096 + ((__p - __nihil_gc_arena) >> 5);
+    __nihil_poke(__nihil_str_at(__nihil_gc_used), __o, 1);
+    __nihil_gc_child != 0 { __nihil_poke(__nihil_str_at(__nihil_gc_marked), __o, 1); }
+    __nihil_poke8(__p, 0);                                // (its header: no flags yet)
+    __nihil_poke8(__p + 8, n);
+    : __p + 16;
+}
+
 // alloc(n) when the usual case does not hold: a collection due, a new page, a large block
 __nihil_rt_alloc_slow(n = 0) { : __nihil_gc_alloc(n, true); }
 
@@ -1687,8 +1710,8 @@ __nihil_rt_rec_parse(t = 0, at = 0, schema = 0) {
         __nihil_rt_sch = schema;
         __nihil_rt_sch_words = __words;
     }
-    __r = [0 ; __nihil_rt_sch_words];
-    __rec = __nihil_addr(__r);
+    __rec = __nihil_rt_alloc_raw(__nihil_rt_sch_words);    // every word written below (a STRING's
+    __rec == 0 { __rec = __nihil_addr([0 ; __nihil_rt_sch_words]); }   // last one, and the room left, zeroed)
     __nihil_poke8(__rec - 8, __nf);
     __flags = __nihil_peek(schema + 8 + 16 * __nf);   // its model's tag (SPEC §20.12)
     __nihil_rt_sch_words == __nf { __flags = __flags | 4; }   // no STRING: no address in it, ever (the collector skips its words)
@@ -1703,13 +1726,34 @@ __nihil_rt_rec_parse(t = 0, at = 0, schema = 0) {
         at = at + __nihil_peek(__fs + 8);
         __b = t + at;
         __fs = __fs + 16;
+        __fast = false;
+        __fv = 0;
+        __type == 1 && __b > __a && __b - __a <= 8 {     // INT of up to 8 bytes: SWAR, no loop
+            __x = __nihil_peek(__b - 8);
+            __lo = 8 * (8 - (__b - __a));
+            __lo > 0 { __mk = (1 << __lo) - 1; __x = (__x & ~__mk) | (0x2020202020202020 & __mk); }
+            __z = __x ^ 0x2020202020202020;
+            __h = ~(((__z & 0x7F7F7F7F7F7F7F7F) + 0x7F7F7F7F7F7F7F7F) | __z | 0x7F7F7F7F7F7F7F7F);
+            __m = ((__h >> 7) & 0x0101010101010101) * 255;
+            __m & (__m + 1) == 0 {
+                __x = __x | (__m & 0x1010101010101010);
+                __x & ~0x0F0F0F0F0F0F0F0F == 0x3030303030303030 && (__x + 0x0606060606060606) & ~0x0F0F0F0F0F0F0F0F == 0x3030303030303030 {
+                    __fv = __x & 0x0F0F0F0F0F0F0F0F;
+                    __fv = ((__fv * 2561) >> 8) & 0x00FF00FF00FF00FF;
+                    __fv = ((__fv * 6553601) >> 16) & 0x0000FFFF0000FFFF;
+                    __fv = ((__fv * 42949672960001) >> 32) & 0xFFFFFFFF;
+                    __fast = true;
+                    __a = __b;
+                }
+            }
+        }
         * __b - 8 >= __a && __nihil_peek(__b - 8) == 0x2020202020202020 { __b = __b - 8; }   // its blanks: 8 at a time
         * __b > __a && __nihil_peekb(__b - 1) == ' ' { __b = __b - 1; }
         __type != 3 {
             * __a + 8 <= __b && __nihil_peek(__a) == 0x2020202020202020 { __a = __a + 8; }
             * __a < __b && __nihil_peekb(__a) == ' ' { __a = __a + 1; }
         }
-        __v = 0;
+        __v = __fv;
         __type == 1 && __a < __b {                          // INT
             __neg = false;
             __c = __nihil_peekb(__a);
@@ -1734,6 +1778,7 @@ __nihil_rt_rec_parse(t = 0, at = 0, schema = 0) {
             __q = 0;
             * __q + 8 <= __m { __nihil_poke8(__dst + __q, __nihil_peek(__a + __q)); __q = __q + 8; }
             __ds = __nihil_str_at(__dst);
+            __nihil_poke8(__dst + __q, 0);                  // (its last word: the bytes after the text are 0)
             * __q < __m { __nihil_poke(__ds, __q, __nihil_peekb(__a + __q)); __q = __q + 1; }
             __v = __dst;
             __next = __dst + ((__m + 8) / 8) * 8;
@@ -1777,5 +1822,7 @@ __nihil_rt_rec_parse(t = 0, at = 0, schema = 0) {
         __nihil_poke8(__slot, __v);
         __slot = __slot + 8;
     }
+    __end = __rec + 8 * __nihil_rt_sch_words;              // the room its STRINGs did not take
+    * __next < __end { __nihil_poke8(__next, 0); __next = __next + 8; }
     : __rec;
 }
