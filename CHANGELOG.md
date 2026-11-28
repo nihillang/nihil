@@ -9,8 +9,9 @@ before v2.0.
 ## v4.18.0
 
 Records take 8 bytes less: their header is one word instead of two. `bench/workload` (1,000,000 sales, an M4) peaks
-at 140 MB instead of 156, in the same time and with the same files; on Linux x86-64 a record of five INT fields is 48
-bytes instead of 64. No program changes.
+at 140 MB instead of 156, in the same time and with the same files; on Linux x86-64, where a record of five INT
+fields is 48 bytes instead of 64, from 167 to 137 MB. A real program whose memory goes mostly to texts and maps (a
+planogram generator, about 800 MB on Linux) peaks the same, with the same output. No program changes.
 
 - Records take 8 bytes less: a header of one word instead of two (no length word; SPEC §20.12). A record of five
   INT fields is 48 bytes instead of 64 on Linux x86-64 and 48 instead of 56 on ARM64. `bench/workload` (1,000,000
