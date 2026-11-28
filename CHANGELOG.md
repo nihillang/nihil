@@ -6,6 +6,14 @@ before v2.0.
 
 ## Unreleased
 
+- Records have a contract of their own, apart from ARRAY's: the prelude makes a record in one place
+  (`__nihil_rec_new`) and reads a field with `__nihil_rec_get(r, i)`, an ARRAY's load without the limit (a record's
+  length word is no longer read by anything), and the compiler finds a record's header word at one offset
+  (`REC_FLAGS`). No program changes; `bench/workload` the same (139 ms). The groundwork for records with a header of
+  8 bytes instead of 16
+  - *Why:* the prelude read and wrote a record's fields as an ARRAY's elements, which checked each index against
+    the length word before the record: that word could not go
+
 ## v4.17.0
 
 Nihil runs on Linux on ARM64 (Graviton and other ARM servers, 64-bit boards), with static executables that need no

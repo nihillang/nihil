@@ -478,7 +478,7 @@ emit_dispatch(k = 0, base = 0, np = 0, dn = 0, dm = [0], dt = [0]) {
     j = 1;
     np { j < np { a = a + size_param(base + j); } j = j + 1; }
     op_ld(R_AX, R_SP, a, 1);                // mov rax, [rsp + a]: the receiver
-    op_ld(R_CX, R_AX, -16, 0);              // mov rcx, [rax - 16]
+    op_ld(R_CX, R_AX, REC_FLAGS, 0);        // mov rcx, [rax - 16]
     op_shri(R_CX, 48);                      // shr rcx, 48: its model + 1
     jumps = [0 ; dn];
     j = 0;
@@ -674,6 +674,7 @@ primary_name() {
         k < 0 && name_is(pi, pl, "__nihil_poke") { : bytes_intrinsic(2); }
         k < 0 && name_is(pi, pl, "__nihil_fail_rt") { : fail_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_peek") { : peek_intrinsic(); }
+        k < 0 && name_is(pi, pl, "__nihil_rec_get") { : rec_get_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_peekb") { : peekb_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_prefetch") { : prefetch_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_poke8") { : poke8_intrinsic(); }

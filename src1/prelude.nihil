@@ -191,14 +191,13 @@ __nihil_table_bad(path = "", line = 0, what = "") {
 // FLOAT, or one that does not fit, maybe written in part) and returns how many it wrote: rec_put
 // goes on from there.
 __nihil_rec_put_leaf(r = 0, schema = [0], out = "", at = 0) {
-    __slots = __nihil_arr_at(r);
     __n = schema[0];
     __pos = at;
     __i = 0;
     * __i < __n {
         __ty = schema[1 + __i * 2];
         __wd = schema[2 + __i * 2];
-        __v = __slots[__i];
+        __v = __nihil_rec_get(r, __i);
         __ty == 1 {
             __v < 0 || __v >= 100000000 || __wd <= 0 { : __i; }
             __hi = __v / 10000;                     // as in rec_put
@@ -247,14 +246,13 @@ __nihil_rec_put_leaf(r = 0, schema = [0], out = "", at = 0) {
 __nihil_rec_put(r = 0, schema = [0], names = "", model = "", out = "", at = 0, quiet = false) {
     __done = __nihil_rec_put_leaf(r, schema, out, at);
     __done == schema[0] { : true; }
-    __slots = __nihil_arr_at(r);
     __pos = at;
     __i = 0;
     * __i < __done { __pos = __pos + schema[2 + __i * 2]; __i = __i + 1; }
     * __i < schema[0] {
         __ty = schema[1 + __i * 2];
         __wd = schema[2 + __i * 2];
-        __v = __slots[__i];
+        __v = __nihil_rec_get(r, __i);
         __ty == 1 {
             __put = false;
             __v >= 0 && __v < 100000000 && __wd > 0 {
@@ -484,17 +482,24 @@ __nihil_table_failed(path = "", e = 0) {
     __nihil_fail("could not write '" + path + "': " + __r);
 }
 
+// ---- the record contract: to the prelude a record is not an ARRAY. It is made here, n fields of
+// zeros with its model's tag (__nihil_set_model), and its field i is the 8 bytes at r + 8 · i
+// (__nihil_rec_get, __nihil_poke8); the words before r are the runtime's (its header).
+__nihil_rec_new(n = 0, tag = 0) {
+    __b = [0 ; n];
+    __nihil_set_model(__b, tag);
+    : __nihil_addr(__b);
+}
+
 // [r ; n] : n independent copies of record r
 __nihil_rec_rep(r = 0, n = 0, schema = [0]) {
     __rows = [0 ; n];
-    __src = __nihil_arr_at(r);
     __i = 0;
     n {
-        __b = [0 ; schema[0]];
-        __nihil_set_model(__b, schema[1 + 2 * schema[0]]);     // the static model's (SPEC §20.12)
+        __b = __nihil_rec_new(schema[0], schema[1 + 2 * schema[0]]);   // the static model's (SPEC §20.12)
         __j = 0;
-        schema[0] { __b[__j] = __src[__j]; __j = __j + 1; }
-        __rows[__i] = __nihil_addr(__b);
+        schema[0] { __nihil_poke8(__b + 8 * __j, __nihil_peek(r + 8 * __j)); __j = __j + 1; }
+        __rows[__i] = __b;
         __i = __i + 1;
     }
     : __nihil_addr(__rows);
@@ -539,8 +544,7 @@ __nihil_rec_parse(text = "", at = 0, schema = [0], names = "", path = "", line =
     __fast = __nihil_rec_parse_rt(text, at, schema);
     __fast >= 0 { : __fast; }
     __n = schema[0];
-    __slots = [0 ; __n];
-    __nihil_set_model(__slots, schema[1 + 2 * __n]);
+    __r = __nihil_rec_new(__n, schema[1 + 2 * __n]);
     __pos = at;
     __i = 0;
     * __i < __n {
@@ -551,25 +555,25 @@ __nihil_rec_parse(text = "", at = 0, schema = [0], names = "", path = "", line =
         __ty != 3 { * __a < __b && text[__a] == ' ' { __a = __a + 1; } }    // STRING keeps leading spaces
         * __b > __a && text[__b - 1] == ' ' { __b = __b - 1; }
         __ty == 1 {
-            __slots[__i] = __nihil_field_int_at(text, __a, __b, path, line, names, __i);
+            __nihil_poke8(__r + 8 * __i, __nihil_field_int_at(text, __a, __b, path, line, names, __i));
         } || __ty == 2 {
             __b - __a == 1 && text[__a] == 'T' {
-                __slots[__i] = 1;
+                __nihil_poke8(__r + 8 * __i, 1);
             } || __b != __a && !(__b - __a == 1 && text[__a] == 'F') {
                 __nihil_table_bad(path, line, "field '" + __nihil_word(names, __i) + "' is not a BOOL (T or F): '" + __nihil_sub(text, __a, __b) + "'");
             }
         } || __ty == 3 {
-            __slots[__i] = __nihil_addr(__nihil_sub(text, __a, __b));
+            __nihil_poke8(__r + 8 * __i, __nihil_addr(__nihil_sub(text, __a, __b)));
         } || __b > __a {
             __s = __nihil_sub(text, __a, __b);
             __bits = __nihil_text_float(__s);
             !__nihil_ft_valid { __nihil_table_bad(path, line, "field '" + __nihil_word(names, __i) + "' is not a valid FLOAT: '" + __s + "'"); }
-            __slots[__i] = __bits;
+            __nihil_poke8(__r + 8 * __i, __bits);
         }
         __pos = __pos + __wd;
         __i = __i + 1;
     }
-    : __nihil_addr(__slots);
+    : __r;
 }
 
 // NAME @ path : every line has exactly the model's width (the last one may
@@ -1234,7 +1238,7 @@ __nihil_key_get(k = 0, path = "", schema = [0], names = "", model = "", kf = 0, 
 // @{}>> path, r : replaces the record with r's key, or adds r at the end
 __nihil_key_put_now(path = "", r = 0, schema = [0], names = "", model = "", kf = 0) {
     __text = __nihil_rec_text(r, schema, names, model);   // a value that does not fit stops here
-    __key = __nihil_key_value(__nihil_arr_at(r)[kf], schema[1 + kf * 2]);
+    __key = __nihil_key_value(__nihil_rec_get(r, kf), schema[1 + kf * 2]);
     __size = __nihil_key_stat(path);                // one stat; the table kept open (for writing)
     __size < 0 { __size = 0; }
     __o = __nihil_key_find(__key, path, __size, __nihil_kt_stamp, schema, names, model, kf);
@@ -1275,7 +1279,6 @@ __nihil_key_put_now(path = "", r = 0, schema = [0], names = "", model = "", kf =
 // the number found taken leads to the largest key of the table + 1. A key
 // written by hand past the counter moves the counter there.
 __nihil_key_put_auto_now(path = "", r = 0, schema = [0], names = "", model = "", kf = 0) {
-    __f = __nihil_arr_at(r);
     __seq = path + ".nihil-seq";
     __t? = @? __seq;
     __last = 0;
@@ -1288,14 +1291,14 @@ __nihil_key_put_auto_now(path = "", r = 0, schema = [0], names = "", model = "",
         __v != _ { __last = __v || 0; }
         __v != _ && __sp < #__line && __nihil_sub(__line, __sp + 1, #__line) == __nihil_key_seq_stamp(path) { __trusted = true; }
     }
-    __f[kf] == 0 {
+    __nihil_peek(r + 8 * kf) == 0 {
         __next = __last + 1;
         // a counter that is missing, older than the table, or behind it: the largest key + 1
         __nihil_fsize(path) > 0 && !__trusted {
             __m = __nihil_key_max(path, schema, names, model, kf);
             __next <= __m { __next = __m + 1; }
         }
-        __f[kf] = __next;
+        __nihil_poke8(r + 8 * kf, __next);
         __nihil_key_put_now(path, r, schema, names, model, kf);
         @>> __seq, __nihil_int_text(__next) + " " + __nihil_key_seq_stamp(path) + "\n";
         :;
@@ -1303,10 +1306,10 @@ __nihil_key_put_auto_now(path = "", r = 0, schema = [0], names = "", model = "",
     __nihil_key_put_now(path, r, schema, names, model, kf);
     // a key written by hand past the counter moves it; the table's stamp goes with it only when
     // the counter was right before (else the next number still looks for the largest key)
-    __f[kf] > __last {
+    __nihil_peek(r + 8 * kf) > __last {
         __mark = "";
         __trusted { __mark = " " + __nihil_key_seq_stamp(path); }
-        @>> __seq, __nihil_int_text(__f[kf]) + __mark + "\n";
+        @>> __seq, __nihil_int_text(__nihil_peek(r + 8 * kf)) + __mark + "\n";
     }
 }
 
@@ -1347,7 +1350,7 @@ __nihil_key_write_at_now(i = 0, path = "", r = 0, schema = [0], names = "", mode
         __p = __nihil_pread(path, i * __w, __w - 1);
         __p != 0 {
             __old = __nihil_str_at(__p);
-            __same = #__old == __w - 1 && __nihil_key_at(__old, 0, schema, names, path, i + 1, kf) == __nihil_key_value(__nihil_arr_at(r)[kf], schema[1 + kf * 2]);
+            __same = #__old == __w - 1 && __nihil_key_at(__old, 0, schema, names, path, i + 1, kf) == __nihil_key_value(__nihil_rec_get(r, kf), schema[1 + kf * 2]);
         }
     }
     __nihil_pwrite(path, (i + 1) * __w - #__text, __text);
@@ -2414,12 +2417,11 @@ __nihil_json_float(b = 0) {
 
 // a record as a JSON object, its fields in declaration order
 __nihil_json_record(r = 0, schema = [0], names = "") {
-    __slots = __nihil_arr_at(r);
     __parts = ["" ; schema[0]];
     __i = 0;
     * __i < schema[0] {
         __ty = schema[1 + __i * 2];
-        __v = __slots[__i];
+        __v = __nihil_rec_get(r, __i);
         __t = "";
         __ty == 1 { __t = __nihil_int_text(__v); }
         || __ty == 2 { __t = "false"; __v != 0 { __t = "true"; } }
@@ -2618,12 +2620,11 @@ __nihil_json_whole(t = "", open = 0) {
 __nihil_r_from_json(text = "", schema = [0], names = "", model = "") {
     __t = __nihil_s_trim(text);
     !__nihil_json_whole(__t, '{') { __nihil_fail(model + ".from_json: the text is not a valid JSON object"); }
-    __slots = [0 ; schema[0]];
-    __nihil_set_model(__slots, schema[1 + 2 * schema[0]]);
+    __r = __nihil_rec_new(schema[0], schema[1 + 2 * schema[0]]);
     __i = 0;
     * __i < schema[0] {
         __ty = schema[1 + __i * 2];
-        __ty == 3 { __slots[__i] = __nihil_addr(""); }
+        __ty == 3 { __nihil_poke8(__r + 8 * __i, __nihil_addr("")); }
         __j? = __nihil_s_json(__t, __nihil_word(names, __i));
         __j != _ {
             __v = __nihil_s_trim(__j || "");
@@ -2632,23 +2633,23 @@ __nihil_r_from_json(text = "", schema = [0], names = "", model = "") {
             __ty == 1 {
                 __n? = __nihil_s_int(__inner);
                 __n == _ { __nihil_json_field_bad(names, __i, model, "an INT", __v); }
-                __slots[__i] = __n || 0;
+                __nihil_poke8(__r + 8 * __i, __n || 0);
             } || __ty == 7 {
                 __f? = __nihil_s_float(__inner);
                 __f == _ { __nihil_json_field_bad(names, __i, model, "a FLOAT", __v); }
-                __slots[__i] = __f || 0;
+                __nihil_poke8(__r + 8 * __i, __f || 0);
             } || __ty == 2 {
-                __v == "true" { __slots[__i] = 1; }
-                || __v == "false" { __slots[__i] = 0; }
+                __v == "true" { __nihil_poke8(__r + 8 * __i, 1); }
+                || __v == "false" { __nihil_poke8(__r + 8 * __i, 0); }
                 || { __nihil_json_field_bad(names, __i, model, "a BOOL", __v); }
             } || {
                 #__v == 0 || __v[0] != '"' { __nihil_json_field_bad(names, __i, model, "a STRING", __v); }
-                __slots[__i] = __nihil_addr(__inner);
+                __nihil_poke8(__r + 8 * __i, __nihil_addr(__inner));
             }
         }
         __i = __i + 1;
     }
-    : __nihil_addr(__slots);
+    : __r;
 }
 
 // MODEL.from_json_items(text): a record from each object of a JSON array
