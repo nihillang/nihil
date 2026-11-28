@@ -70,6 +70,8 @@ labels_grow() {
     lab_cap = c;
 }
 
+arm_ins = 0;                   // instructions written (an upper bound: a peephole may take some back)
+
 a_byte(b = 0) {
     arm_len >= arm_cap { arm = grown(arm, arm_len, 2 * arm_cap); arm_cap = 2 * arm_cap; }
     arm[arm_len] = b;
@@ -105,7 +107,7 @@ a_hex(n = 0) {
 }
 
 a_nl() { a_byte(10); }
-a_ins(s = "") { a_str("    "); a_str(s); }
+a_ins(s = "") { a_str("    "); a_str(s); arm_ins = arm_ins + 1; }
 a_line(s = "") { a_ins(s); a_nl(); }
 
 // A method that calls nothing keeps the x86 registers its prologue saves (rbx, r12 … r15) in free
@@ -465,6 +467,7 @@ meth_entry = false;
 // the whole text: the program's start, then each operation, each label before the one it was bound before
 arm_text() {
     arm_len = 0;
+    arm_ins = 0;
     n_rot = 0;
     pp_kind = 0;
     op_txt = [-1 ; n_ops + 1];
@@ -521,6 +524,137 @@ arm_text() {
     }
     lazy { arm_stubs(); }
     arm_native { native_end(); }
+    arm_ins > RELAX_FROM { arm_relax(); }
+}
+
+// ---- jumps out of reach ----
+// b.<cc>, cbz and cbnz reach 1 MiB either way (262144 instructions), tbz and tbnz 32 KiB. The stubs and
+// the runtime's routines are at the program's end: in a program of more than about 1 MiB of code, a
+// jump of these from its start does not reach them. Such a text, and only such a one, is read once
+// more: each label's place (in instructions), then each of those jumps whose target is farther than
+// NEAR turned into its opposite over a plain b (128 MiB):
+// b.<cc> T → b.<not cc> 1f; b T; 1:  (cbz → cbnz, tbz → tbnz, and the other way round)
+// A jump turned around takes one instruction more, so a stretch of d instructions grows to 2d at most
+// (every one of them such a jump): NEAR at half the reach keeps a jump left as it is in reach,
+// whatever the jumps between turn into (no second round). Below RELAX_FROM instructions (less than
+// b.<cc>'s reach) nothing can be out of reach: the backend writes no tbz/tbnz.
+RELAX_FROM = 200000;
+RELAX_NEAR = 131000;           // (b.<cc>, cbz, cbnz: 262143 instructions)
+RELAX_NEAR_TB = 4000;          // (tbz, tbnz: 8191)
+rx_pos = [0];                  // a label's place in the text (its name's first byte), its instruction
+rx_ins = [0];
+rx_mask = 0;
+
+// the hash of the name at arm[p] (up to ':', a blank or the line's end)
+rx_hash(p = 0) {
+    h = -3750763034362895579;
+    * p < arm_len && arm[p] != ':' && arm[p] != ' ' && arm[p] != 10 { h = (h ^ arm[p]) * 1099511628211; p = p + 1; }
+    : h;
+}
+
+// whether the names at arm[p] and arm[q] are the same
+rx_same(p = 0, q = 0) {
+    * p < arm_len && q < arm_len {
+        a = arm[p]; b = arm[q];
+        ae = a == ':' || a == ' ' || a == 10;
+        be = b == ':' || b == ' ' || b == 10;
+        ae || be { : ae && be; }
+        a != b { : false; }
+        p = p + 1; q = q + 1;
+    }
+    : false;
+}
+
+// the instruction of the label named at arm[p], or -1
+rx_find(p = 0) {
+    j = rx_hash(p) & rx_mask;
+    * rx_pos[j] != 0 {
+        rx_same(rx_pos[j] - 1, p) { : rx_ins[j]; }
+        j = (j + 1) & rx_mask;
+    }
+    : -1;
+}
+
+arm_relax() {
+    // the labels: a line that does not start with a blank; an instruction: one that does, but not a directive
+    n = 0;
+    p = 0;
+    * p < arm_len { arm[p] == ':' { n = n + 1; } p = p + 1; }   // (at least as many as the labels)
+    c = 1024;
+    * c < 2 * n { c = c * 2; }
+    rx_pos = [0 ; c];
+    rx_ins = [0 ; c];
+    rx_mask = c - 1;
+    k = 0;
+    p = 0;
+    * p < arm_len {
+        q = p;
+        * q < arm_len && arm[q] == ' ' { q = q + 1; }
+        e = q;
+        * e < arm_len && arm[e] != 10 { e = e + 1; }
+        e > q && arm[e - 1] == ':' {           // a label (some are written indented: Lalloc<n>)
+            j = rx_hash(q) & rx_mask;
+            * rx_pos[j] != 0 { j = (j + 1) & rx_mask; }
+            rx_pos[j] = q + 1;
+            rx_ins[j] = k;
+        } || e > q && arm[q] != '.' { k = k + 1; }
+        p = e + 1;
+    }
+    // the jumps
+    out = [0 ; arm_len + arm_len / 8 + 64];
+    o = 0;
+    k = 0;
+    p = 0;
+    * p < arm_len {
+        e = p;
+        * e < arm_len && arm[e] != 10 { e = e + 1; }
+        far = 0;                               // 1: b.<cc>, 2: cbz/cbnz, 3: tbz/tbnz (out of reach)
+        t = e;                                 // its target: after the line's last blank
+        arm[p] == ' ' && arm[e - 1] != ':' {
+            q = p;
+            * q < e && arm[q] == ' ' { q = q + 1; }
+            q < e && arm[q] != '.' { k = k + 1; }
+            kind = 0;
+            q + 4 < e && arm[q] == 'b' && arm[q + 1] == '.' && arm[q + 4] == ' ' { kind = 1; }
+            || q + 4 < e && arm[q] == 'c' && arm[q + 1] == 'b' && (arm[q + 2] == 'z' || arm[q + 2] == 'n') { kind = 2; }
+            || q + 4 < e && arm[q] == 't' && arm[q + 1] == 'b' && (arm[q + 2] == 'z' || arm[q + 2] == 'n') { kind = 3; }
+            kind > 0 {
+                * t > q && arm[t - 1] != ' ' { t = t - 1; }
+                at = rx_find(t);
+                d = at - k;
+                d < 0 { d = -d; }
+                near = RELAX_NEAR;
+                kind == 3 { near = RELAX_NEAR_TB; }
+                at >= 0 && d > near { far = kind; }
+            }
+            far > 0 {
+                o + (e - p) + 64 > #out { out = grown(out, o, 2 * #out); }
+                * p < q { out[o] = ' '; o = o + 1; p = p + 1; }
+                far == 1 {                     // b.<not cc> 1f
+                    inv = a_inv(arm[q + 2], arm[q + 3]);
+                    out[o] = 'b'; out[o + 1] = '.'; out[o + 2] = inv[0]; out[o + 3] = inv[1]; o = o + 4;
+                    p = q + 4;
+                } || {                         // cbz ↔ cbnz, tbz ↔ tbnz
+                    out[o] = arm[q]; out[o + 1] = arm[q + 1]; o = o + 2;
+                    arm[q + 2] == 'z' { out[o] = 'n'; out[o + 1] = 'z'; o = o + 2; p = q + 3; }
+                    || { out[o] = 'z'; o = o + 1; p = q + 4; }
+                }
+                * p < t { out[o] = arm[p]; o = o + 1; p = p + 1; }      // (the register, the bit)
+                out[o] = '1'; out[o + 1] = 'f'; out[o + 2] = 10; o = o + 3;
+                q = 0;
+                * q < 6 { out[o] = "    b "[q]; o = o + 1; q = q + 1; }
+                * p < e { out[o] = arm[p]; o = o + 1; p = p + 1; }
+                out[o] = 10; out[o + 1] = '1'; out[o + 2] = ':'; o = o + 3;
+            }
+        }
+        o + (e - p) + 2 > #out { out = grown(out, o, 2 * #out + (e - p)); }
+        * p < e { out[o] = arm[p]; o = o + 1; p = p + 1; }
+        p < arm_len { out[o] = 10; o = o + 1; }
+        p = p + 1;
+    }
+    arm = out;
+    arm_len = o;
+    arm_cap = #out;
 }
 
 // ---- -native: frame slots in registers ----
@@ -2359,6 +2493,8 @@ arm_op(i = 0) {
         k == OP_XLD { a_ins("fmov d"); a_num(r); a_str(", "); a_x(p); a_nl(); :; }
         k == OP_STI { a_imm(p, v); :; }
         k == OP_ADDIM { a_add_imm(p, p, v); :; }
+        k == OP_CMPIM && v >= 0 && v <= 4095 { a_ins("cmp "); a_x(p); a_str(", #"); a_num(v); a_nl(); :; }
+        k == OP_CMPIM && v < 0 && v >= -4095 { a_ins("cmn "); a_x(p); a_str(", #"); a_num(-v); a_nl(); :; }
         k == OP_CMPIM { a_imm(17, v); a_ins("cmp "); a_x(p); a_str(", x17"); a_nl(); :; }
     }
     k == OP_LD { a_ldst(false, a_rn(r), 8, b, v); :; }
@@ -2376,9 +2512,12 @@ arm_op(i = 0) {
     // qword [base + disp] with a constant v: o = mem_o(base, disp, wide) (mb, md)
     k == OP_STI { a_imm(16, v); a_ldst(true, 16, 8, mb, md); :; }
     k == OP_ADDIM { a_ldst(false, 16, 8, mb, md); a_add_imm(16, 16, v); a_ldst(true, 16, 8, mb, md); :; }
+    k == OP_CMPIM && v >= 0 && v <= 4095 { a_ldst(false, 16, 8, mb, md); a_ins("cmp x16, #"); a_num(v); a_nl(); :; }
     k == OP_CMPIM { a_ldst(false, 16, 8, mb, md); a_imm(17, v); a_line("cmp x16, x17"); :; }
     k == OP_PUSHI { a_imm(16, v); a_push(16); :; }
     k == OP_ADDI { a_add_imm(a_rn(r), a_rn(r), v); :; }
+    k == OP_CMPI && v >= 0 && v <= 4095 { a_ins("cmp "); a_reg(r); a_str(", #"); a_num(v); a_nl(); :; }   // (its immediate form)
+    k == OP_CMPI && v < 0 && v >= -4095 { a_ins("cmn "); a_reg(r); a_str(", #"); a_num(-v); a_nl(); :; }
     k == OP_CMPI { a_imm(17, v); a_ins("cmp "); a_reg(r); a_str(", x17"); a_nl(); :; }
     k == OP_MULI { a_imm(17, v); a_ins("mul "); a_reg(r); a_str(", "); a_reg(o); a_str(", x17"); a_nl(); :; }
     k == OP_MUL { a_rrr("mul ", r, r, o); :; }
