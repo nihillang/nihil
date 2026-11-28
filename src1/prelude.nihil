@@ -194,18 +194,50 @@ __nihil_rec_put(r = 0, schema = [0], names = "", model = "", out = "", at = 0, q
         __ty = schema[1 + __i * 2];
         __wd = schema[2 + __i * 2];
         __v = __slots[__i];
-        __j = 0;
-        __wd { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
         __ty == 1 {
-            __len = __nihil_int_len(__v);
-            __len > __wd {
-                quiet { : false; }
-                __nihil_rec_bad(names, __i, model, "does not fit in INT(" + __nihil_int_text(__wd) + "): " + __nihil_int_text(__v));
+            __put = false;
+            __v >= 0 && __v < 100000000 && __wd > 0 {
+                // up to 8 digits with no loop per digit (how many varies record to record, and a loop's exit
+                // mispredicted costs more than these sums): 4 + 4, 2 + 2 per half, 1 + 1 per pair, one per
+                // byte, the first digit in the lowest byte; the zeros before the first digit (the bytes below
+                // the lowest bit set) become spaces. Then each byte of the field is written once.
+                __hi = __v / 10000;
+                __x = __hi + ((__v - __hi * 10000) << 32);
+                __q = ((__x * 10486) >> 20) & 0x0000007F0000007F;
+                __x = __q | ((__x - __q * 100) << 16);
+                __q = ((__x * 103) >> 10) & 0x000F000F000F000F;
+                __x = __q | ((__x - __q * 10) << 8);
+                __sp = (((((__x & -__x) - 1) >> 7) & 0x0101010101010101) * 255) & 0x00FFFFFFFFFFFFFF;
+                __n8 = __wd;
+                __n8 > 8 { __n8 = 8; }
+                __keep = 0;                         // the bytes left of the field: spaces, or it does not fit
+                __n8 < 8 { __keep = (1 << (64 - 8 * __n8)) - 1; }
+                __sp & __keep == __keep {
+                    __x = (__x | 0x3030303030303030) - (__sp & 0x1010101010101010);
+                    __j = 0;
+                    __wd - __n8 { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
+                    __sh = 64 - 8 * __n8;
+                    __n8 { __nihil_poke(out, __pos + __j, (__x >> __sh) & 255); __sh = __sh + 8; __j = __j + 1; }
+                    __put = true;
+                }
             }
-            __nihil_put_int(out, __pos + __wd, __v);
+            !__put {
+                __j = 0;
+                __wd { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
+                __len = __nihil_int_len(__v);
+                __len > __wd {
+                    quiet { : false; }
+                    __nihil_rec_bad(names, __i, model, "does not fit in INT(" + __nihil_int_text(__wd) + "): " + __nihil_int_text(__v));
+                }
+                __nihil_put_int(out, __pos + __wd, __v);
+            }
         } || __ty == 2 {
+            __j = 0;
+            __wd { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
             __v != 0 { __nihil_poke(out, __pos, 'T'); } || { __nihil_poke(out, __pos, 'F'); }
         } || {
+            __j = 0;
+            __wd { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
             __s = "";
             __ty == 3 {
                 __s = __nihil_str_at(__v);
