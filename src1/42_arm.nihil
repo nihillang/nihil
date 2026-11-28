@@ -532,11 +532,15 @@ arm_text() {
 // the runtime's routines are at the program's end: in a program of more than about 1 MiB of code, a
 // jump of these from its start does not reach them. Such a text, and only such a one, is read once
 // more: each label's place (in instructions), then each of those jumps whose target is farther than
-// NEAR (a margin for the instructions this adds) turned into its opposite over a plain b (128 MiB):
+// NEAR turned into its opposite over a plain b (128 MiB):
 // b.<cc> T → b.<not cc> 1f; b T; 1:  (cbz → cbnz, tbz → tbnz, and the other way round)
+// A jump turned around takes one instruction more, so a stretch of d instructions grows to 2d at most
+// (every one of them such a jump): NEAR at half the reach keeps a jump left as it is in reach,
+// whatever the jumps between turn into (no second round). Below RELAX_FROM instructions (less than
+// b.<cc>'s reach) nothing can be out of reach: the backend writes no tbz/tbnz.
 RELAX_FROM = 200000;
-RELAX_NEAR = 200000;
-RELAX_NEAR_TB = 6000;
+RELAX_NEAR = 131000;           // (b.<cc>, cbz, cbnz: 262143 instructions)
+RELAX_NEAR_TB = 4000;          // (tbz, tbnz: 8191)
 rx_pos = [0];                  // a label's place in the text (its name's first byte), its instruction
 rx_ins = [0];
 rx_mask = 0;
