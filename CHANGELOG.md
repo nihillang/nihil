@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+## v4.16.0
+
+macOS is native only: the translator of the x86-64 code to ARM64 and its C runtime leave, as announced in
+v4.13. Programs, and the compiler itself, are compiled straight into ARM64, as `nihil` has done by default since
+v4.13; no program changes, and the package is smaller (634 KB, from 701 KB). Contributing gets issue forms, a pull
+request checklist and the Developer Certificate of Origin.
+
 - macOS: the translator of the x86-64 code to ARM64 (`NIHIL_TRANSLATE=1`, `macos/translate.nihil`) and its C runtime
   (`arm64/rt.c`) are gone, as announced: every program, and the compiler itself, is compiled straight into ARM64
   (`-native`), the way `nihil` has worked by default since v4.13. `NIHIL_TRANSLATE=1` now prints a note and compiles
