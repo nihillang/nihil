@@ -6,6 +6,14 @@ before v2.0.
 
 ## Unreleased
 
+- Writing a record (`@>> path, rows`, `$r`): an INT field of up to 8 digits, not negative, is made with no loop per
+  digit (4 + 4, 2 + 2, 1 + 1 by multiplications, the zeros before the first digit turned into spaces at once) and each
+  byte of the field written once, instead of spaces first, then a loop to count the digits and another to write
+  them; the same bytes and the same errors
+  - *Why:* How many digits a number has changes from record to record, so those loops' exits were mispredicted
+    several times a record. `bench/workload`'s table written from 1,000,000 sales: 56 → 45 ms on an M4 with `-native`
+    (−6% cycles for the whole program, though 3% more instructions)
+
 - `sort(key)` copies the keys once, each beside its element's index, merges those pairs (one loop per kind of key)
   and starts from runs of 8 sorted by insertion: 1,000,000 records sorted 30% faster by an INT key (97 → 68 ms on an
   M4) and 26% by a STRING key (273 → 203 ms); the same stable order.
