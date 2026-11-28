@@ -31,6 +31,9 @@ clang -arch arm64 -o build/macos/ci2 build/macos/ci2.s
 printf '%s\n' "$src" | build/macos/ci2 > build/macos/ci3.s
 cmp build/macos/ci2.s build/macos/ci3.s || fail "no fixed point: the compiler built by itself emits other bytes"
 echo "fixed point: ok"
+# for the Linux on ARM64 job: this compiler as ARM64 text for Linux (linux-arm64/ci.sh builds it there)
+mkdir -p build/linux-arm64
+printf '%s\n' "-native-linux $PWD/src1/nihilc1.nihil" | build/macos/ci2 > build/linux-arm64/seed.s
 status=0
 for mode in "" "NIHIL_O0=1" "NIHIL_GC_TORTURE=1"; do
     echo "== tests ${mode:-(as usual)}"

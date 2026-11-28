@@ -11,7 +11,8 @@
 
 A small programming language with **no keywords at all**: no `if`, no `while`,
 no `return`, only symbols. It compiles straight to x86_64 Linux machine code,
-with no libc, no linker and no virtual machine, and its compiler is written in
+with no libc, no linker and no virtual machine (and to ARM64, for macOS and for
+Linux, where Linux's executables need no libc either), and its compiler is written in
 Nihil itself. The name is Latin for *nothing*, and `_` is the value that is not
 there.
 
@@ -89,7 +90,7 @@ curl -fsSL https://nihil-lang.dev/install.sh | sh
 ```
 
 It installs the latest release in `~/.nihil` and links `~/.local/bin/nihil`, with
-no sudo. Supported: **Linux on x86_64**, and **macOS on Apple silicon** with the
+no sudo. Supported: **Linux on x86_64**, **Linux on ARM64** with binutils (`as`, `ld`), and **macOS on Apple silicon** with the
 Xcode Command Line Tools (`xcode-select --install`). On Windows, use WSL.
 
 With Homebrew (macOS on Apple silicon, Linux on x86_64): `brew install nihillang/tap/nihil`.
@@ -218,6 +219,7 @@ it from another machine through an SSH tunnel.
 | `src1/` | stage 1: the compiler written in Nihil (`nihilc1.nihil` lists its parts) |
 | `src1/bigint.nihil`, `float_text.nihil`, `prelude.nihil` | the prelude, in Nihil: exact FLOAT ⇄ text, records, the key index and the library; a program gets only the methods it reaches |
 | `asm/` | Nihil's own assembler: `src/runtime.asm` into the same bytes as nasm (`make runtime`) |
+| `linux-arm64/` | Linux on ARM64 (`-native-linux`, no C library): the tests and the CI check (`linux-arm64/ci.sh`); see [docs/linux-arm64.md](docs/linux-arm64.md) |
 | `macos/` | macOS on Apple silicon: the drivers and tests of the ARM64 way (`-native`), its CI check (`macos/ci-native.sh`) and the IDE app; the translator of the x86-64 code to ARM64 left in v4.16 |
 | `tests/` | the test suite (`tests/stage1/` for the newer features) |
 | `examples/`, `ide/workspace/` | example programs, including the PSX Doom fire on a 24-bit color terminal |

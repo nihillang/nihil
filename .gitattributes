@@ -5,3 +5,4 @@ bench/** linguist-vendored
 tests/** linguist-vendored
 site/** linguist-documentation
 docs/** linguist-documentation
+src1/nhlibc.s linguist-generated

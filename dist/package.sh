@@ -3,6 +3,7 @@
 #
 #   dist/package.sh linux-x86_64 OUTDIR NIHILC1 IDE_SERVER
 #   dist/package.sh macos-arm64  OUTDIR NIHILC1_NATIVE IDE_SERVER [IDE_APP]
+#   dist/package.sh linux-arm64  OUTDIR NIHILC1_NATIVE IDE_SERVER      (both built with -native-linux)
 #
 # IDE_SERVER is ide/server.nihil compiled for the platform (`nihil ide`); with the IDE go its
 # page, SPEC.md, NIHIL-AGENTS.md (the short reference the IDE gives its agents), the examples and the
@@ -13,7 +14,7 @@
 #   NIHIL_PACKAGE_VERSION   the version the package says it is (default: VERSION), e.g. 4.2.4+nightly.10b3a6f
 set -eu
 cd "$(dirname "$0")/.."
-[ $# -ge 3 ] || { echo "usage: dist/package.sh linux-x86_64|macos-arm64 OUTDIR COMPILER IDE_SERVER [IDE_APP]" >&2; exit 2; }
+[ $# -ge 3 ] || { echo "usage: dist/package.sh linux-x86_64|linux-arm64|macos-arm64 OUTDIR COMPILER IDE_SERVER [IDE_APP]" >&2; exit 2; }
 platform=$1
 outdir=$2
 version=${NIHIL_PACKAGE_VERSION:-$(cat VERSION)}
@@ -41,6 +42,12 @@ case $platform in
         cp "$3" "$root/libexec/nihil/nihilc1"
         cp "$4" "$root/libexec/nihil/ide-server"
         chmod 755 "$root/libexec/nihil/nihilc1" "$root/libexec/nihil/ide-server"
+        ;;
+    linux-arm64)
+        [ $# -ge 4 ] || { echo "linux-arm64 needs NIHILC1_NATIVE (built with -native-linux) and IDE_SERVER" >&2; exit 2; }
+        cp "$3" "$root/libexec/nihil/nihilc1-native"
+        cp "$4" "$root/libexec/nihil/ide-server"
+        chmod 755 "$root/libexec/nihil/nihilc1-native" "$root/libexec/nihil/ide-server"
         ;;
     macos-arm64)
         [ $# -ge 4 ] || { echo "macos-arm64 needs NIHILC1_NATIVE and IDE_SERVER" >&2; exit 2; }

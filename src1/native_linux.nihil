@@ -1,0 +1,99 @@
+// The runtime of -native-linux (src1/native.nihil): the layer of the system on Linux on ARM64, put after it.
+// ---- the system: Linux's calls on x86-64 (what the prelude speaks), made with Linux's on ARM64 ----
+// The same kernel: errno, flags and most layouts are the same; the numbers differ, ARM64 has only the
+// *at forms of the calls on paths (open → openat, …) and no fork, pipe or dup2, struct stat is laid
+// out differently, and four flags of open have other bits. Each call goes to the kernel with nh_sys
+// (src1/nhlibc.c), which gives its result as the kernel does: -errno for an error.
+
+// one call of ARM64's: its number and arguments → its result
+__nihil_rt_k(n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) { : __nihil_c("nh_sys", n, a1, a2, a3, a4, a5, a6); }
+
+// open's flags, x86-64's → ARM64's: O_DIRECTORY, O_NOFOLLOW, O_DIRECT and O_LARGEFILE have other bits
+__nihil_rt_open_flags(f = 0) {
+    __g = f & ~0x3C000;
+    f & 0x10000 != 0 { __g = __g | 0x4000; }                 // O_DIRECTORY
+    f & 0x20000 != 0 { __g = __g | 0x8000; }                 // O_NOFOLLOW
+    f & 0x4000 != 0 { __g = __g | 0x10000; }                 // O_DIRECT
+    f & 0x8000 != 0 { __g = __g | 0x20000; }                 // O_LARGEFILE
+    : __g;
+}
+
+// fstat(fd, buf) / newfstatat(dir, path, buf, flags) into x86-64's struct stat (144 bytes) from ARM64's (128)
+__nihil_rt_stat(kind = 0, x1 = 0, x2 = 0, x3 = 0, x4 = 0) {
+    __st = __nihil_c("calloc", 1, 128);
+    __r = 0;
+    __b = 0;
+    kind == 5 { __r = __nihil_rt_k(80, x1, __st); __b = x2; }
+    || { __r = __nihil_rt_k(79, x1, x2, __st, x4); __b = x3; }
+    __r != 0 { __nihil_c("free", __st); : __r; }
+    __nihil_c("memset", __b, 0, 144);
+    __nihil_poke8(__b, __nihil_peek(__st));                                  // st_dev
+    __nihil_poke8(__b + 8, __nihil_peek(__st + 8));                          // st_ino
+    __nihil_poke8(__b + 16, __nihil_rt_peek4(__st + 20));                    // st_nlink
+    __nihil_rt_poke4(__b + 24, __nihil_rt_peek4(__st + 16));                 // st_mode
+    __nihil_rt_poke4(__b + 28, __nihil_rt_peek4(__st + 24));                 // st_uid
+    __nihil_rt_poke4(__b + 32, __nihil_rt_peek4(__st + 28));                 // st_gid
+    __nihil_poke8(__b + 40, __nihil_peek(__st + 32));                        // st_rdev
+    __nihil_c("memcpy", __b + 48, __st + 48, 72);                            // st_size … st_ctime_nsec: the same places
+    __nihil_rt_poke4(__b + 56, __nihil_rt_peek4(__st + 56));                 // st_blksize (32 bits on ARM64)
+    __nihil_rt_poke4(__b + 60, 0);
+    __nihil_c("free", __st);
+    : 0;
+}
+
+// one Linux call of x86-64's: its number and arguments → its result (negative: -errno)
+__nihil_rt_sys(__n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
+    __n == 0 { : __nihil_rt_k(63, a1, a2, a3); }                            // read
+    __n == 1 { : __nihil_rt_k(64, a1, a2, a3); }                            // write
+    __n == 3 { : __nihil_rt_k(57, a1); }                                    // close
+    __n == 5 { : __nihil_rt_stat(5, a1, a2, a3, a4); }                      // fstat
+    __n == 262 { : __nihil_rt_stat(262, a1, a2, a3, a4); }                  // newfstatat
+    __n == 8 { : __nihil_rt_k(62, a1, a2, a3); }                            // lseek
+    __n == 9 { : __nihil_rt_k(222, a1, a2, a3, a4, a5, a6); }               // mmap
+    __n == 11 { : __nihil_rt_k(215, a1, a2); }                              // munmap
+    __n == 13 { : __nihil_rt_k(134, a1, a2, a3, a4); }                      // rt_sigaction
+    __n == 17 { : __nihil_rt_k(67, a1, a2, a3, a4); }                       // pread64
+    __n == 18 { : __nihil_rt_k(68, a1, a2, a3, a4); }                       // pwrite64
+    __n == 21 { : __nihil_rt_k(48, -100, a1, a2, 0); }                      // access → faccessat
+    __n == 27 { : __nihil_rt_k(232, a1, a2, a3); }                          // mincore
+    __n == 28 { : __nihil_rt_k(233, a1, a2, a3); }                          // madvise
+    __n == 33 {                                                             // dup2 → dup3 (the same fd: itself)
+        a1 == a2 {
+            __r = __nihil_rt_k(25, a1, 1);                                  // fcntl(F_GETFD): is it open
+            __r < 0 { : __r; }
+            : a2;
+        }
+        : __nihil_rt_k(24, a1, a2, 0);
+    }
+    __n == 35 { : __nihil_rt_k(101, a1, a2); }                              // nanosleep
+    __n == 39 { : __nihil_rt_k(172); }                                      // getpid
+    __n == 41 { : __nihil_rt_k(198, a1, a2, a3); }                          // socket
+    __n == 42 { : __nihil_rt_k(203, a1, a2, a3); }                          // connect
+    __n == 43 { : __nihil_rt_k(202, a1, a2, a3); }                          // accept
+    __n == 44 { : __nihil_rt_k(206, a1, a2, a3, a4, a5, a6); }              // sendto
+    __n == 45 { : __nihil_rt_k(207, a1, a2, a3, a4, a5, a6); }              // recvfrom
+    __n == 49 { : __nihil_rt_k(200, a1, a2, a3); }                          // bind
+    __n == 50 { : __nihil_rt_k(201, a1, a2); }                              // listen
+    __n == 54 { : __nihil_rt_k(208, a1, a2, a3, a4, a5); }                  // setsockopt
+    __n == 57 { : __nihil_rt_k(220, 17, 0, 0, 0, 0); }                      // fork → clone(SIGCHLD)
+    __n == 59 { : __nihil_rt_k(221, a1, a2, a3); }                          // execve
+    __n == 60 { : __nihil_rt_k(93, a1); }                                   // exit
+    __n == 231 { : __nihil_rt_k(94, a1); }                                  // exit_group
+    __n == 61 { : __nihil_rt_k(260, a1, a2, a3, a4); }                      // wait4
+    __n == 62 { : __nihil_rt_k(129, a1, a2); }                              // kill
+    __n == 73 { : __nihil_rt_k(32, a1, a2); }                               // flock
+    __n == 74 { : __nihil_rt_k(82, a1); }                                   // fsync
+    __n == 77 { : __nihil_rt_k(46, a1, a2); }                               // ftruncate
+    __n == 80 { : __nihil_rt_k(49, a1); }                                   // chdir
+    __n == 82 { : __nihil_rt_k(38, -100, a1, -100, a2); }                   // rename → renameat
+    __n == 83 { : __nihil_rt_k(34, -100, a1, a2); }                         // mkdir → mkdirat
+    __n == 87 { : __nihil_rt_k(35, -100, a1, 0); }                          // unlink → unlinkat
+    __n == 217 { : __nihil_rt_k(61, a1, a2, a3); }                          // getdents64
+    __n == 228 { : __nihil_rt_k(113, a1, a2); }                             // clock_gettime
+    __n == 257 { : __nihil_rt_k(56, a1, a2, __nihil_rt_open_flags(a3), a4); }   // openat
+    __n == 263 { : __nihil_rt_k(35, a1, a2, a3); }                          // unlinkat
+    __n == 288 { : __nihil_rt_k(242, a1, a2, a3, a4); }                     // accept4
+    __n == 293 { : __nihil_rt_k(59, a1, a2); }                              // pipe2
+    __n == 436 { : __nihil_rt_k(436, a1, a2, a3); }                         // close_range
+    : -38;                                                                  // ENOSYS
+}

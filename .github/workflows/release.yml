@@ -1,6 +1,6 @@
-# The packages for Linux x86_64 and macOS arm64, built and tested by GitHub:
+# The packages for Linux x86_64, Linux arm64 and macOS arm64, built and tested by GitHub:
 #  - on every push, they are kept with the run (Actions → the run → Artifacts: nihil-linux-x86_64,
-#    nihil-macos-arm64), for 90 days;
+#    nihil-linux-arm64, nihil-macos-arm64), for 90 days;
 #  - on a push to main, they replace the ones of the pre-release `nightly` (the tag nightly moves to
 #    that commit): `curl -fsSL https://nihil-lang.dev/install.sh | NIHIL_VERSION=nightly sh`;
 #  - on a tag vX.Y.Z (the same as VERSION), they are published as that release, where
@@ -163,8 +163,65 @@ jobs:
           name: nihil-macos-arm64
           path: dist/out/
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-arm64-seed
+          path: build/linux-arm64/seed.s
+          if-no-files-found: error
+
+  # Linux on ARM64 (-native-linux): the Mac's compiler as ARM64 text for Linux (macos/ci-native.sh),
+  # assembled and linked here with as and ld alone (no C library), built again by itself to a fixed
+  # point, then the tests in three ways, the package, and the package installed and used
+  linux-arm64:
+    needs: macos
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The packages' version
+        run: |
+          case $GITHUB_REF in
+            refs/tags/v*) v=$(cat VERSION) ;;
+            *) v=$(cat VERSION)+nightly.$(git rev-parse --short=7 HEAD) ;;
+          esac
+          echo "NIHIL_PACKAGE_VERSION=$v" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-arm64-seed
+          path: build/linux-arm64-seed
+
+      - name: The compiler for Linux on ARM64, its fixed point and the tests
+        run: bash linux-arm64/ci.sh build/linux-arm64-seed/seed.s
+
+      - name: The compiler and the IDE server, stripped
+        run: |
+          d=build/linux-arm64
+          ld -static -s -o $d/nihilc1-native $d/ci2.o
+          printf '%s\n' "-native-linux $PWD/ide/server.nihil" | $d/ci2 > $d/ide-server.s
+          as -o $d/ide-server.o $d/ide-server.s
+          ld -static -s -o $d/ide-server $d/ide-server.o
+
+      - name: Package
+        run: dist/package.sh linux-arm64 dist/out build/linux-arm64/nihilc1-native build/linux-arm64/ide-server
+
+      - name: The package installs and compiles a program
+        run: |
+          NIHIL_URL="file://$PWD/dist/out/nihil-linux-arm64.tar.gz" NIHIL_HOME="$RUNNER_TEMP/nihil" NIHIL_BIN="$RUNNER_TEMP/bin" sh site/install.sh
+          printf '%s\n' '@ "std:json.nihil";' '>> json_bool(true) + " Hello, Nihil!\n";' > "$RUNNER_TEMP/hello.nihil"
+          test "$("$RUNNER_TEMP/bin/nihil" run "$RUNNER_TEMP/hello.nihil")" = "true Hello, Nihil!"
+
+      - name: The installed IDE compiles and runs a program
+        run: dist/test-ide.sh "$RUNNER_TEMP/bin/nihil"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nihil-linux-arm64
+          path: dist/out/
+
   publish:
-    needs: [linux, macos]
+    needs: [linux, macos, linux-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -196,7 +253,7 @@ jobs:
             echo 'curl -fsSL https://nihil-lang.dev/install.sh | sh'
             echo '```'
             echo
-            echo 'Linux x86_64, and macOS on Apple silicon (with the Xcode Command Line Tools).'
+            echo 'Linux on x86_64 and on ARM64 (with binutils), and macOS on Apple silicon (with the Xcode Command Line Tools).'
             echo
             echo 'Each package has a build provenance attestation: `gh attestation verify nihil-linux-x86_64.tar.gz --repo nihillang/nihil`.'
           } >> notes.md
@@ -210,7 +267,7 @@ jobs:
             artifacts/*
 
   nightly:
-    needs: [linux, macos]
+    needs: [linux, macos, linux-arm64]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -245,7 +302,7 @@ jobs:
             echo 'curl -fsSL https://nihil-lang.dev/install.sh | NIHIL_VERSION=nightly sh'
             echo '```'
             echo
-            echo 'Linux x86_64, and macOS on Apple silicon (with the Xcode Command Line Tools). `curl -fsSL https://nihil-lang.dev/install.sh | sh` goes back to the latest release.'
+            echo 'Linux on x86_64 and on ARM64 (with binutils), and macOS on Apple silicon (with the Xcode Command Line Tools). `curl -fsSL https://nihil-lang.dev/install.sh | sh` goes back to the latest release.'
           } > notes.md
           git tag -f nightly "$GITHUB_SHA"
           git push -f origin refs/tags/nightly
