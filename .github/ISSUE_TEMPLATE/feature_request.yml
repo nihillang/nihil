@@ -1,0 +1,28 @@
+name: Language or library proposal
+description: A change to the language, its library or its tools, to discuss before any code.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Nihil is small on purpose: every feature has to earn its place (CONTRIBUTING.md). A proposal is
+        weighed against SPEC.md and its Appendix A, which records why each decision was made.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What can't be written today, or only badly? Show it in today's Nihil.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The proposal
+      description: How it would look, and what it costs (new syntax, a new rule, a new failure).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways, including a library function or doing nothing.

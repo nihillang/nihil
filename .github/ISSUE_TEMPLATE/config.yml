@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/nihillang/nihil/security/advisories/new
+    about: Report it privately, as SECURITY.md explains.
+  - name: The language reference
+    url: https://github.com/nihillang/nihil/blob/main/SPEC.md
+    about: SPEC.md, with the reasons for each decision in its Appendix A.
