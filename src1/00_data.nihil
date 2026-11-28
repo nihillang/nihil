@@ -283,6 +283,7 @@ OPS_RING = 256;
 ops_cap = OPS_RING;     // the ring's size: -arm keeps all of a pass's operations (OPS_ARM), not wrapping
 OPS_ARM = 1 << 19;      // -arm: the first room (it doubles)
 want_arm = false;       // -arm: the ARM64 text of the operations, written after each pass (42_arm.nihil)
+REC_FLAGS = -16;        // a record's header word (flags, its model's tag), from its address: the record contract
 arm_native = false;     // -native: a whole ARM64 program (.s) on stdout, for the C runtime (macos/native/)
 arm_linux = false;      // -native-linux: the same, for Linux on ARM64 (ELF, no C library: src1/native_linux.nihil)
 rt_used = [0 ; 64]; // (-native) the runtime's routines called, by RT_* / 5

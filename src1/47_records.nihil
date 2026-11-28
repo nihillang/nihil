@@ -132,10 +132,10 @@ model_tag(m = 0) {
 // registers: a 64-bit or takes no 64-bit immediate, and the macOS translator takes no or into memory)
 emit_model_tag(m = 0) {
     m_tagged[m] == 0 { :; }
-    op_ld(R_CX, R_AX, -16, 0);              // mov rcx, [rax - 16]
+    op_ld(R_CX, R_AX, REC_FLAGS, 0);        // mov rcx, [rax - 16]
     op_imm64(R_DX, model_tag(m));           // mov rdx, tag
     op_alu(ALU_OR, R_CX, R_DX);             // or rcx, rdx
-    op_st(R_AX, -16, R_CX, 0);              // mov [rax - 16], rcx
+    op_st(R_AX, REC_FLAGS, R_CX, 0);        // mov [rax - 16], rcx
 }
 
 // tok = name: is it followed by "= @ ["?
@@ -503,7 +503,7 @@ emit_alloc_record(m = 0) {
     op_load(OP_IMM, R_CX, m_n[m]);                            // mov ecx, n
     
     emit_call_rt(RT_ALLOC);
-    arm_native && rec_flat(m) { op_sti(R_AX, -16, 4, 0); }   // -native: no address in it (the collector skips it)
+    arm_native && rec_flat(m) { op_sti(R_AX, REC_FLAGS, 4, 0); }   // -native: no address in it (the collector skips it)
     emit_model_tag(m);                                        // (ORed in: the 4 stays)
     j = 0;
     m_n[m] {
@@ -1114,6 +1114,28 @@ peek_intrinsic() {
     : TYPE_INT;
 }
 
+// the record contract: __nihil_rec_get(r, i) → field i of record r (the 8 bytes at r + 8 · i), loaded
+// as an ARRAY's element is but with no limit to check (a record has no length the prelude reads)
+rec_get_intrinsic() {
+    next_token();                        // name → "("
+    next_token();
+    expression();                        // the record
+    pos_push = size_code;
+    op_push(R_AX);
+    after_push = size_code;
+    expect(',', "','");
+    expression();                        // the field's index
+    load_simple(after_push) >= 0 {
+        simple_to_rcx(after_push, pos_push);    // a simple index: straight into rcx, no stack
+    } || {
+        op_mov(R_CX, R_AX); op_pop(R_AX);     // mov rcx, rax ; pop rax
+    }
+    op_ldx(R_AX, R_AX, R_CX);            // mov rax, [rax + rcx*8]
+    call_end = size_code;
+    expect(')', "')'");
+    : TYPE_INT;
+}
+
 // __nihil_prefetch(a): the memory at a asked for ahead of its use (the collector's mark)
 prefetch_intrinsic() {
     next_token();
@@ -1204,14 +1226,14 @@ model_intrinsic(kind = 0) {
         expect(',', "','");
         expression();
         op_mov(R_DX, R_AX); op_pop(R_AX);   // mov rdx, rax ; pop rax
-        op_ld(R_CX, R_AX, -16, 0);          // mov rcx, [rax - 16]
+        op_ld(R_CX, R_AX, REC_FLAGS, 0);    // mov rcx, [rax - 16]
         op_alu(ALU_OR, R_CX, R_DX);         // or rcx, rdx
-        op_st(R_AX, -16, R_CX, 0);          // mov [rax - 16], rcx
+        op_st(R_AX, REC_FLAGS, R_CX, 0);    // mov [rax - 16], rcx
         call_end = size_code;
         expect(')', "')'");
         : TYPE_NONE;
     }
-    op_ld(R_AX, R_AX, -16, 0);              // mov rax, [rax - 16]
+    op_ld(R_AX, R_AX, REC_FLAGS, 0);        // mov rax, [rax - 16]
     op_shri(R_AX, 48);                      // shr rax, 48
     expect(')', "')'");
     : TYPE_INT;
