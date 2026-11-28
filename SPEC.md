@@ -1320,8 +1320,13 @@ SHAPE("x");                             // compile error: SHAPE is abstract (are
 
 ### 20.12 Implementation
 
-A record is a block of 8-byte slots with the ARRAY layout (§3); a STRING field
-holds the address of its text. Its type is a model number, so each model is a
+A record is a block of 8-byte slots: a header of one word (its flags and model,
+below), then its fields, the address pointing at the first one (since v4.18; an
+ARRAY's block has a length word too, which a record does not need: the prelude
+reads and writes its fields by the model's schema, never by a length). It is made
+as the block of an ARRAY of n − 1 slots taken from its length word on, so it fits
+the same allocator and collector, which scan a block from its second word. A STRING
+field holds the address of its text. Its type is a model number, so each model is a
 distinct type. The compiler reads the models before the methods and globals (so
 any part of the program can use them) and keeps, for each one, constants with
 the field types and widths, the field names and the model's name. The text

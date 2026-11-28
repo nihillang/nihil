@@ -499,10 +499,15 @@ cmd_field_assign() {
 
 // ---- new records ---------------------------------------------------------------
 // rax = a new record of model m: zeros, and "" in the STRING fields
+// The block of an ARRAY of n - 1 words: the record starts at its length word (a header of 8 bytes,
+// the block's first word: REC_FLAGS), which becomes its first field
 emit_alloc_record(m = 0) {
-    op_load(OP_IMM, R_CX, m_n[m]);                            // mov ecx, n
-    
+    n1 = m_n[m] - 1;
+    n1 < 0 { n1 = 0; }
+    op_load(OP_IMM, R_CX, n1);                                // mov ecx, n - 1
     emit_call_rt(RT_ALLOC);
+    op_addi(R_AX, -8);                                        // sub rax, 8
+    m_n[m] > 0 { op_sti(R_AX, 0, 0, 0); }                     // mov qword [rax], 0 (it held n - 1)
     arm_native && rec_flat(m) { op_sti(R_AX, REC_FLAGS, 4, 0); }   // -native: no address in it (the collector skips it)
     emit_model_tag(m);                                        // (ORed in: the 4 stays)
     j = 0;

@@ -485,10 +485,14 @@ __nihil_table_failed(path = "", e = 0) {
 // ---- the record contract: to the prelude a record is not an ARRAY. It is made here, n fields of
 // zeros with its model's tag (__nihil_set_model), and its field i is the 8 bytes at r + 8 · i
 // (__nihil_rec_get, __nihil_poke8); the words before r are the runtime's (its header).
+// A record is the block of an ARRAY of n - 1 words from its length word on (a header of 8 bytes).
 __nihil_rec_new(n = 0, tag = 0) {
-    __b = [0 ; n];
-    __nihil_set_model(__b, tag);
-    : __nihil_addr(__b);
+    __k = n - 1;
+    __k < 0 { __k = 0; }
+    __r = __nihil_addr([0 ; __k]) - 8;
+    __nihil_poke8(__r, 0);
+    __nihil_set_model(__r, tag);
+    : __r;
 }
 
 // [r ; n] : n independent copies of record r

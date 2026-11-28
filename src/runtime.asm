@@ -667,15 +667,20 @@ rt_rec_parse:
     inc r9
     jmp .size
 .sized:
+    test rcx, rcx                   ; the block of an ARRAY of words - 1, from its length word on:
+    jz .alloc                       ; a record's header is 8 bytes (SPEC §20.12)
+    dec rcx
+.alloc:
     call rt_alloc
+    sub rax, 8
+    mov qword [rax], 0              ; (it held words - 1)
     mov rcx, [r14]
     mov rdx, rcx                    ; the record's model, schema[1 + 2n] ((m + 1) << 48, or 0),
     shl rdx, 4                      ; into the header's top 16 bits
     mov rdx, [r14 + rdx + 8]
-    mov r8, [rax - 16]
+    mov r8, [rax - 8]
     or r8, rdx
-    mov [rax - 16], r8
-    mov [rax - 8], rcx
+    mov [rax - 8], r8
     mov r15, rax                    ; the record
     lea rcx, [rax + rcx * 8]
     mov [rsp], rcx
@@ -2299,8 +2304,8 @@ gc_mark:
     mov rcx, [rbx]
     shl rcx, 16                     ; without the model in the top 16 bits (a record's, SPEC §20.12)
     shr rcx, 24                     ; n
-    lea rsi, [rbx + 16]
-    lea rdi, [rsi + rcx * 8]
+    lea rsi, [rbx + 8]              ; from the length word: a record's first field (SPEC §20.12)
+    lea rdi, [rbx + 16 + rcx * 8]
     cmp rcx, GC_SMALL_MAX / 8
     ja .large
     call gc_scan
