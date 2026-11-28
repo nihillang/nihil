@@ -6,6 +6,10 @@ before v2.0.
 
 ## Unreleased
 
+- `-native` (macOS): a program of more than about 1 MiB of code is assembled (its conditional jumps that do not reach their target, 1 MiB at most, become the opposite jump over a plain `b`); a comparison with a small constant takes its immediate form (`cmp x24, #0`, `cmn x0, #1`)
+  - *Why:* The error stubs and the runtime's routines sit at the program's end: in a larger program, clang stopped with
+    "fixup value out of range" (a top level of 6,500 lines had 151 such jumps). Smaller programs come out the same
+
 - Writing a record (`@>> path, rows`, `$r`): an INT field of up to 8 digits, not negative, is made with no loop per
   digit (4 + 4, 2 + 2, 1 + 1 by multiplications, the zeros before the first digit turned into spaces at once) and each
   byte of the field written once, instead of spaces first, then a loop to count the digits and another to write
