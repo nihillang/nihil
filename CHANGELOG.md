@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+## v4.17.0
+
+Nihil runs on Linux on ARM64 (Graviton and other ARM servers, 64-bit boards), with static executables that need no
+C library: a third package, `nihil-linux-arm64`, checked on GitHub's ARM64 runners like the other two. A LIST of
+records is written as a table without a copy (`bench/workload`: 8 MB less at its peak), and Nihil installs with
+Homebrew (`brew install nihillang/tap/nihil`).
+
 - Linux on ARM64: `-native-linux` writes a program as ARM64 assembly for Linux with its whole runtime, which `as`
   and `ld` (binutils) make into a static executable with **no C library**. The ARM64 backend of macOS, with ELF's
   syntax, a layer of the system of its own (`src1/native_linux.nihil`: Linux's calls on x86-64, which the prelude
@@ -18,6 +25,10 @@ before v2.0.
   - *Why:* ARM servers (Graviton) and boards run Linux on ARM64; the backend existed, only the system around it
     was macOS's
   - The macOS layer of the runtime moved to `src1/native_mac.nihil`, unchanged
+
+- Install with Homebrew: `brew install nihillang/tap/nihil` (the tap github.com/nihillang/homebrew-tap; its formula
+  is written from each release's checksums by `dist/brew-formula.sh`). `install.sh` no longer asks for `objdump` on
+  macOS, which only the translator needed
 
 - Tables: `@>> path, list;` writes a LIST of records straight from its items, the same file and the same errors as
   `@>> path, list.array();`, without copying them into an ARRAY first. `bench/workload` writes its sales that way:

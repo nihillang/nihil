@@ -20,6 +20,7 @@ sha() {
 }
 mac=$(sha macos-arm64)
 linux=$(sha linux-x86_64)
+linux_arm=$(sha linux-arm64)
 cat <<RUBY
 class Nihil < Formula
   desc "Programming language with no keywords, compiled straight to native code"
@@ -38,11 +39,14 @@ class Nihil < Formula
       url "$base/nihil-linux-x86_64.tar.gz"
       sha256 "$linux"
     end
+    on_arm do
+      url "$base/nihil-linux-arm64.tar.gz"
+      sha256 "$linux_arm"
+    end
   end
 
   def install
-    odie "Nihil supports macOS on Apple silicon and Linux on x86_64" if OS.mac? && Hardware::CPU.intel?
-    odie "Nihil supports macOS on Apple silicon and Linux on x86_64" if OS.linux? && Hardware::CPU.arm?
+    odie "Nihil supports macOS on Apple silicon, and Linux on x86_64 and on ARM64" if OS.mac? && Hardware::CPU.intel?
     prefix.install Dir["*"]
   end
 
@@ -52,6 +56,11 @@ class Nihil < Formula
         Compiling needs the Xcode Command Line Tools (xcode-select --install).
         The IDE: nihil ide
       EOS
+    end
+    on_linux do
+      on_arm do
+        "Compiling needs as and ld (binutils)."
+      end
     end
   end
 
