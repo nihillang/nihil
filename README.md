@@ -93,7 +93,7 @@ It installs the latest release in `~/.nihil` and links `~/.local/bin/nihil`, wit
 no sudo. Supported: **Linux on x86_64**, **Linux on ARM64** with binutils (`as`, `ld`), and **macOS on Apple silicon** with the
 Xcode Command Line Tools (`xcode-select --install`). On Windows, use WSL.
 
-With Homebrew (macOS on Apple silicon, Linux on x86_64): `brew install nihillang/tap/nihil`.
+With Homebrew (macOS on Apple silicon, Linux on x86_64 and on ARM64): `brew install nihillang/tap/nihil`.
 
 ```sh
 printf '%s\n' '>> "Hello, Nihil!\n";' > hello.nihil
