@@ -525,6 +525,7 @@ arm_text() {
     lazy { arm_stubs(); }
     arm_native { native_end(); }
     arm_ins > RELAX_FROM { arm_relax(); }
+    arm_linux { a_str(NHLIBC_TEXT); }      // -native-linux: the C functions its runtime calls (src1/nhlibc.c)
 }
 
 // ---- jumps out of reach ----
@@ -2245,16 +2246,24 @@ arm_stubs() {
 // which the runtime allocates: the code builds arrays on it); a routine of the runtime is
 // _nh_<its name>(rax, rcx, rdx, rsi, rdi, the stack) → {rax, rdx}, reached through Lrt<n>.
 
+// an address's page and its offset in it: Mach-O's X@PAGE / X@PAGEOFF, ELF's X / :lo12:X
+a_hi(x = "") { a_str(x); !arm_linux { a_str("@PAGE"); } }
+a_lo(x = "") { arm_linux { a_str(":lo12:"); } a_str(x); !arm_linux { a_str("@PAGEOFF"); } }
+
 native_start() {
     a_line(".text");
     a_line(".p2align 2");
-    a_line(".globl _main");
-    a_str("_main:"); a_nl();
+    arm_linux {                           // Linux: the process's first stack to the C functions (environment, page size)
+        a_line(".globl _start"); a_str("_start:"); a_nl();
+        a_line("mov x0, sp");
+        a_line("bl __nh_start");
+    }
+    || { a_line(".globl _main"); a_str("_main:"); a_nl(); }
     a_line("stp x29, x30, [sp, #-16]!");
     a_line("mov x29, sp");
-    a_line("adrp x16, Lbase_sp@PAGE");    // the sp of the program's code (protected calls restore it)
+    a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();    // the sp of the program's code (protected calls restore it)
     a_line("mov x17, sp");
-    a_line("str x17, [x16, Lbase_sp@PAGEOFF]");
+    a_ins("str x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
     a_line("mov x0, #0");                 // the program's stack: 256 MiB (pages come when touched)
     a_line("mov x1, #268435456");
     a_line("mov x2, #3");
@@ -2267,12 +2276,12 @@ native_start() {
     a_line("mov x16, #268435456");
     a_line("add x0, x0, x16");
     a_line("sub x0, x0, #64");
-    a_line("adrp x16, Lstack_top@PAGE");
-    a_line("str x0, [x16, Lstack_top@PAGEOFF]");
+    a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
+    a_ins("str x0, [x16, "); a_lo("Lstack_top"); a_str("]"); a_nl();
     a_line("mov x28, x0");
     a_line("mov x29, x0");
-    a_line("adrp x27, _nh_globals@PAGE");
-    a_line("add x27, x27, _nh_globals@PAGEOFF");
+    a_ins("adrp x27, "); a_hi("_nh_globals"); a_nl();
+    a_ins("add x27, x27, "); a_lo("_nh_globals"); a_nl();
     a_line("b Lprogram");
     a_str("Lno_stack:"); a_nl();
     a_line("mov x0, #2");
@@ -2280,20 +2289,20 @@ native_start() {
     // for the runtime (src1/native.nihil), as C functions: the sp of the program's code, its stack's
     // top, the globals, and x19 … x28 (the collector's roots)
     a_str("_nh_base_sp:"); a_nl();
-    a_line("adrp x0, Lbase_sp@PAGE");
-    a_line("ldr x0, [x0, Lbase_sp@PAGEOFF]");
+    a_ins("adrp x0, "); a_hi("Lbase_sp"); a_nl();
+    a_ins("ldr x0, [x0, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
     a_line("ret");
     a_str("_nh_stack_top:"); a_nl();
-    a_line("adrp x0, Lstack_top@PAGE");
-    a_line("ldr x0, [x0, Lstack_top@PAGEOFF]");
+    a_ins("adrp x0, "); a_hi("Lstack_top"); a_nl();
+    a_ins("ldr x0, [x0, "); a_lo("Lstack_top"); a_str("]"); a_nl();
     a_line("ret");
     a_str("_nh_globals_start:"); a_nl();
-    a_line("adrp x0, _nh_globals@PAGE");
-    a_line("add x0, x0, _nh_globals@PAGEOFF");
+    a_ins("adrp x0, "); a_hi("_nh_globals"); a_nl();
+    a_ins("add x0, x0, "); a_lo("_nh_globals"); a_nl();
     a_line("ret");
     a_str("_nh_globals_bytes:"); a_nl();
-    a_line("adrp x0, _nh_globals_size@PAGE");
-    a_line("ldr x0, [x0, _nh_globals_size@PAGEOFF]");
+    a_ins("adrp x0, "); a_hi("_nh_globals_size"); a_nl();
+    a_ins("ldr x0, [x0, "); a_lo("_nh_globals_size"); a_str("]"); a_nl();
     a_line("ret");
     a_str("_nh_regs:"); a_nl();
     a_line("stp x19, x20, [x0]");
@@ -2369,7 +2378,14 @@ native_end() {
     a_line(".p2align 3");
     a_str("_nh_globals_size:"); a_nl();
     a_ins(".quad "); a_num(n_globals * 8 + 16); a_nl();
-    a_ins(".zerofill __DATA,__bss,_nh_globals,"); a_num(n_globals * 8 + 16); a_str(",4"); a_nl();
+    arm_linux {
+        a_line(".bss");
+        a_line(".p2align 4");
+        a_str("_nh_globals:"); a_nl();
+        a_ins(".zero "); a_num(n_globals * 8 + 16); a_nl();
+    } || {
+        a_ins(".zerofill __DATA,__bss,_nh_globals,"); a_num(n_globals * 8 + 16); a_str(",4"); a_nl();
+    }
 }
 
 // a routine's method in the runtime written in Nihil (src1/native.nihil)
@@ -2455,7 +2471,7 @@ arm_op(i = 0) {
         j = n;
         * j > 0 { j = j - 1; a_pop(j); }   // the last argument is on top
         nv = 0;
-        fixed >= 0 { nv = n - fixed; }
+        fixed >= 0 && !arm_linux { nv = n - fixed; }   // macOS: the variable ones on the stack; Linux: in registers
         room = 16 * ((nv + 1) / 2);
         room > 0 {
             a_ins("sub sp, sp, #"); a_num(room); a_nl();
@@ -2543,8 +2559,8 @@ arm_op(i = 0) {
     k == OP_FCMP_SET { arm_fcmp_set(v); :; }
     k == OP_ZXB { a_ins("and "); a_reg(r); a_str(", "); a_reg(r); a_str(", #0xff"); a_nl(); :; }
     k == OP_LEA_FWD {
-        a_ins("adrp "); a_reg(r); a_str(", "); a_label(v); a_str("@PAGE"); a_nl();
-        a_ins("add "); a_reg(r); a_str(", "); a_reg(r); a_str(", "); a_label(v); a_str("@PAGEOFF"); a_nl();
+        a_ins("adrp "); a_reg(r); a_str(", "); a_label(v); arm_linux == false { a_str("@PAGE"); } a_nl();
+        a_ins("add "); a_reg(r); a_str(", "); a_reg(r); a_str(", "); arm_linux { a_str(":lo12:"); } a_label(v); arm_linux == false { a_str("@PAGEOFF"); } a_nl();
         :;
     }
     k == OP_FRAME {
@@ -2717,8 +2733,8 @@ arm_call_rt(rt = 0) {
 
 arm_lea_const(r = 0, c = 0) {
     n = a_rn(r);
-    a_ins("adrp "); a_x(n); a_str(", Lconst@PAGE"); a_nl();
-    a_ins("add "); a_x(n); a_str(", "); a_x(n); a_str(", Lconst@PAGEOFF"); a_nl();
+    a_ins("adrp "); a_x(n); a_str(", "); a_hi("Lconst"); a_nl();
+    a_ins("add "); a_x(n); a_str(", "); a_x(n); a_str(", "); a_lo("Lconst"); a_nl();
     c != 0 { a_add_imm(n, n, c); }
 }
 

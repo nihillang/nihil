@@ -15,7 +15,9 @@
 #
 # The same script for every platform: on Linux x86_64 the compiler writes the executable itself;
 # on macOS (Apple silicon) it writes ARM64 assembly, with its runtime, which clang assembles and
-# links with the system's library (docs/macos-arm64.md): the Xcode Command Line Tools are needed.
+# links with the system's library (docs/macos-arm64.md): the Xcode Command Line Tools are needed;
+# on Linux on ARM64 it writes ARM64 assembly with its whole runtime (no C library), which as and ld
+# make into a static executable (docs/linux-arm64.md): binutils is needed.
 set -eu
 
 # where this installation is: bin/nihil, resolving the symbolic link that put it on the PATH
@@ -206,7 +208,19 @@ compile() {
     [ "$with_profile" = true ] && option="$option-profile "
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    if [ -x "$lib/nihilc1-native" ]; then
+    if [ -x "$lib/nihilc1-native" ] && [ "$(uname -s)" = Linux ]; then
+        # Linux on ARM64: the compiler writes ARM64 assembly, the runtime included and no C library
+        # (-native-linux), which as and ld (binutils) make into a static executable
+        command -v as >/dev/null 2>&1 && command -v ld >/dev/null 2>&1 ||
+            { echo "nihil: compiling on Linux on ARM64 needs as and ld (binutils): sudo apt install binutils (or your system's package)" >&2; exit 1; }
+        if ! printf '%s\n' "$option-native-linux $src" | "$lib/nihilc1-native" > "$work/p.s" 2> "$work/p.msg"; then
+            cat "$work/p.msg" >&2
+            exit 1
+        fi
+        cat "$work/p.msg" >&2
+        as -o "$work/p.o" "$work/p.s" && ld -static -s -o "$work/p" "$work/p.o" || exit 1
+        cat "$work/p" > "$out" 2>/dev/null && chmod 755 "$out" 2>/dev/null || { echo "nihil: could not create $out" >&2; exit 1; }
+    elif [ -x "$lib/nihilc1-native" ]; then
         # macOS: the compiler writes ARM64 assembly, the runtime included (-native)
         [ "${NIHIL_TRANSLATE:-0}" = 1 ] && echo "nihil: NIHIL_TRANSLATE=1 is gone since v4.16 (the translator was removed): compiling straight into ARM64" >&2
         if ! printf '%s\n' "$option-native $src" | "$lib/nihilc1-native" > "$work/p.s" 2> "$work/p.msg"; then

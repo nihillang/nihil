@@ -6,6 +6,19 @@ before v2.0.
 
 ## Unreleased
 
+- Linux on ARM64: `-native-linux` writes a program as ARM64 assembly for Linux with its whole runtime, which `as`
+  and `ld` (binutils) make into a static executable with **no C library**. The ARM64 backend of macOS, with ELF's
+  syntax, a layer of the system of its own (`src1/native_linux.nihil`: Linux's calls on x86-64, which the prelude
+  speaks, made with ARM64's) and the 25 C functions its runtime calls written over Linux's calls (`src1/nhlibc.c`).
+  The compiler built there compiles itself to the same text the Mac's writes for it; the tests pass as usual,
+  without optimizations and with the collector under pressure. A new package, `nihil-linux-arm64`, built and
+  checked on GitHub's ARM64 runners (`linux-arm64/ci.sh`, in `tests.yml` and the release workflow); `install.sh`
+  installs it. `bench/workload` (1,000,000 sales, Linux in a container on an M4): about 145 ms, the same results
+  as on the Mac. See docs/linux-arm64.md
+  - *Why:* ARM servers (Graviton) and boards run Linux on ARM64; the backend existed, only the system around it
+    was macOS's
+  - The macOS layer of the runtime moved to `src1/native_mac.nihil`, unchanged
+
 - Tables: `@>> path, list;` writes a LIST of records straight from its items, the same file and the same errors as
   `@>> path, list.array();`, without copying them into an ARRAY first. `bench/workload` writes its sales that way:
   peak memory 165 → 157 MB at 1,000,000 sales, about 1% fewer cycles (an M4)

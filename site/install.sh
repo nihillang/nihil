@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://nihil-lang.dev/install.sh | sh
 #
-# Linux x86_64 and macOS on Apple silicon. It downloads the latest release from GitHub, checks
+# Linux on x86_64 and on ARM64, and macOS on Apple silicon. It downloads the latest release from GitHub, checks
 # its SHA-256, unpacks it into ~/.nihil and links ~/.local/bin/nihil to it. Nothing is installed
 # outside your home directory, and no sudo is needed.
 #
@@ -25,9 +25,10 @@ fail() { printf 'nihil install: %s\n' "$*" >&2; exit 1; }
 main() {
     case "$(uname -s)-$(uname -m)" in
         Linux-x86_64 | Linux-amd64) platform=linux-x86_64 ;;
+        Linux-aarch64 | Linux-arm64) platform=linux-arm64 ;;
         Darwin-arm64) platform=macos-arm64 ;;
         Darwin-x86_64) fail "Macs with Intel processors are not supported yet (Apple silicon only)" ;;
-        Linux-*) fail "only Linux on x86_64 is supported for now (found $(uname -m)); on Windows, use WSL" ;;
+        Linux-*) fail "only Linux on x86_64 and on ARM64 are supported for now (found $(uname -m)); on Windows, use WSL" ;;
         *) fail "unsupported system: $(uname -s) $(uname -m)" ;;
     esac
 
@@ -36,6 +37,11 @@ main() {
         if ! xcode-select -p >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1; then
             fail "Nihil on macOS needs the Xcode Command Line Tools: run 'xcode-select --install', then this installer again"
         fi
+    fi
+    if [ "$platform" = linux-arm64 ]; then
+        # assembling and linking programs needs as and ld
+        command -v as >/dev/null 2>&1 && command -v ld >/dev/null 2>&1 ||
+            fail "Nihil on Linux on ARM64 needs as and ld (binutils): run 'sudo apt install binutils' (or your system's package), then this installer again"
     fi
     command -v curl >/dev/null 2>&1 || fail "curl is needed"
     command -v tar >/dev/null 2>&1 || fail "tar is needed"

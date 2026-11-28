@@ -1,6 +1,6 @@
 # Every push and pull request: both compilers, their equivalence and the
 # collector, on a clean Ubuntu (x86_64), the same checks as on the notebook;
-# and the ARM64 backend on macOS (macos/ci-native.sh).
+# the ARM64 backend on macOS (macos/ci-native.sh), and on Linux on ARM64 (linux-arm64/ci.sh).
 name: tests
 
 on:
@@ -82,3 +82,29 @@ jobs:
 
       - name: The compiler straight into ARM64, its fixed point and the tests
         run: bash macos/ci-native.sh
+
+      - name: The compiler as ARM64 text for Linux, for the linux-arm64 job
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-arm64-seed
+          path: build/linux-arm64/seed.s
+          if-no-files-found: error
+
+  # Linux on ARM64 (-native-linux, no C library): the macOS job's compiler as text, assembled here; the
+  # compiler it builds, its fixed point, the tests in three ways
+  linux-arm64:
+    needs: macos-native
+    if: always() && needs.macos-native.result != 'cancelled'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux-arm64-seed
+          path: build/linux-arm64-seed
+
+      - name: The compiler for Linux on ARM64, its fixed point and the tests
+        run: bash linux-arm64/ci.sh build/linux-arm64-seed/seed.s

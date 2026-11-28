@@ -80,12 +80,27 @@ build/prelude_text.nihil: $(PRELUDE)
 	  cat $(PRELUDE) | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk '{ printf "%s\\n", $$0 }'; \
 	  printf '";\n'; } > $@
 
-# the runtime written in Nihil for -native (macOS): a STRING inside nihilc1, put after the prelude
-build/native_text.nihil: src1/native.nihil
+# the runtime written in Nihil for -native: STRINGs inside nihilc1, put before the prelude: the
+# common part, then the layer of the system (macOS, or Linux on ARM64 with -native-linux), and for
+# Linux the few C functions the runtime calls, written over Linux's calls (src1/nhlibc.s)
+NATIVE := src1/native.nihil src1/native_mac.nihil src1/native_linux.nihil src1/nhlibc.s
+build/native_text.nihil: $(NATIVE)
 	@mkdir -p build
-	{ printf '// generated from src1/native.nihil — do not edit\nNATIVE_TEXT = "'; \
-	  cat src1/native.nihil | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk '{ printf "%s\\n", $$0 }'; \
-	  printf '";\n'; } > $@
+	{ printf '// generated from $(NATIVE) — do not edit\n'; \
+	  for v in NATIVE_TEXT:src1/native.nihil NATIVE_MAC_TEXT:src1/native_mac.nihil \
+	           NATIVE_LINUX_TEXT:src1/native_linux.nihil NHLIBC_TEXT:src1/nhlibc.s; do \
+	    printf '%s = "' "$${v%%:*}"; \
+	    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$${v#*:}" | awk '{ printf "%s\\n", $$0 }'; \
+	    printf '";\n'; \
+	  done; } > $@
+
+# the C functions of -native-linux's runtime, assembled for Linux on ARM64 (needs clang; it is kept in
+# the repository, so a build needs no C compiler: make it again only after a change to src1/nhlibc.c)
+NHLIBC_FLAGS := -target aarch64-linux-gnu -O2 -ffreestanding -fno-builtin -fno-stack-protector \
+  -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-ident -fno-addrsig -fomit-frame-pointer -fno-vectorize -fno-slp-vectorize -fno-unroll-loops
+nhlibc:
+	clang $(NHLIBC_FLAGS) -S -o src1/nhlibc.s src1/nhlibc.c
+	@! grep -E 'bl\s+(memcpy|memset|memmove)$$' src1/nhlibc.s || { echo "nhlibc.s calls a C library" >&2; exit 1; }
 
 # the standard library (std/*.nihil, SPEC §16): each file becomes a STRING inside nihilc1,
 # included by programs as @ "std:name.nihil";
@@ -191,4 +206,4 @@ profilecheck: build/nihilc1
 	@awk '/by the method that called it:/ { getline; exit !($$NF == "words") }' build/profile/report.txt || { echo "profile: the runtime's time is not given to words" >&2; cat build/profile/report.txt >&2; exit 1; }
 	@echo "profile: $$(head -1 build/profile/report.txt | cut -d, -f1 | cut -d' ' -f2) samples; spin first, the runtime's time given to words"
 
-.PHONY: all runtime runtime-check asm-check seedcheck test test1 test1-O0 compare fixedpoint floatcheck gcstress profilecheck ide clean
+.PHONY: all nhlibc runtime runtime-check asm-check seedcheck test test1 test1-O0 compare fixedpoint floatcheck gcstress profilecheck ide clean
