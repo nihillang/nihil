@@ -186,10 +186,71 @@ __nihil_table_bad(path = "", line = 0, what = "") {
 // writes the fields of record r into out, from position at: numbers aligned
 // to the right, STRING to the left, BOOL as T or F; spaces fill the rest
 // quiet: a field that does not fit makes it return false (nothing reported) instead of the error
+// rec_put's usual fields as a leaf (it calls nothing, so its values stay in registers): INT from 0
+// to 10^8 - 1, BOOL, and STRING with no line break that fits. It stops at the first other field (a
+// FLOAT, or one that does not fit, maybe written in part) and returns how many it wrote: rec_put
+// goes on from there.
+__nihil_rec_put_leaf(r = 0, schema = [0], out = "", at = 0) {
+    __slots = __nihil_arr_at(r);
+    __n = schema[0];
+    __pos = at;
+    __i = 0;
+    * __i < __n {
+        __ty = schema[1 + __i * 2];
+        __wd = schema[2 + __i * 2];
+        __v = __slots[__i];
+        __ty == 1 {
+            __v < 0 || __v >= 100000000 || __wd <= 0 { : __i; }
+            __hi = __v / 10000;                     // as in rec_put
+            __x = __hi + ((__v - __hi * 10000) << 32);
+            __q = ((__x * 10486) >> 20) & 0x0000007F0000007F;
+            __x = __q | ((__x - __q * 100) << 16);
+            __q = ((__x * 103) >> 10) & 0x000F000F000F000F;
+            __x = __q | ((__x - __q * 10) << 8);
+            __sp = (((((__x & -__x) - 1) >> 7) & 0x0101010101010101) * 255) & 0x00FFFFFFFFFFFFFF;
+            __n8 = __wd;
+            __n8 > 8 { __n8 = 8; }
+            __keep = 0;
+            __n8 < 8 { __keep = (1 << (64 - 8 * __n8)) - 1; }
+            __sp & __keep != __keep { : __i; }
+            __x = (__x | 0x3030303030303030) - (__sp & 0x1010101010101010);
+            __j = 0;
+            __wd - __n8 { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
+            __sh = 64 - 8 * __n8;
+            __n8 { __nihil_poke(out, __pos + __j, (__x >> __sh) & 255); __sh = __sh + 8; __j = __j + 1; }
+        } || __ty == 2 {
+            __wd <= 0 { : __i; }
+            __j = 1;
+            __wd - 1 { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
+            __v != 0 { __nihil_poke(out, __pos, 'T'); } || { __nihil_poke(out, __pos, 'F'); }
+        } || __ty == 3 {
+            __s = __nihil_str_at(__v);
+            __m = #__s;
+            __m > __wd { : __i; }
+            __j = 0;
+            * __j < __m {
+                __c = __s[__j];
+                __c == 10 { : __i; }
+                __nihil_poke(out, __pos + __j, __c);
+                __j = __j + 1;
+            }
+            __wd - __m { __nihil_poke(out, __pos + __j, ' '); __j = __j + 1; }
+        } || {
+            : __i;
+        }
+        __pos = __pos + __wd;
+        __i = __i + 1;
+    }
+    : __n;
+}
+
 __nihil_rec_put(r = 0, schema = [0], names = "", model = "", out = "", at = 0, quiet = false) {
+    __done = __nihil_rec_put_leaf(r, schema, out, at);
+    __done == schema[0] { : true; }
     __slots = __nihil_arr_at(r);
     __pos = at;
     __i = 0;
+    * __i < __done { __pos = __pos + schema[2 + __i * 2]; __i = __i + 1; }
     * __i < schema[0] {
         __ty = schema[1 + __i * 2];
         __wd = schema[2 + __i * 2];
@@ -551,8 +612,12 @@ __nihil_table_load(path = "", opt = false, schema = [0], names = "", model = "")
             : __nihil_table_whole(path, opt, schema, names, model);
         }
         __j = 0;
-        * __j < __k {
-            __rows[__i + __j] = __nihil_rec_parse(__buf, __j * __w, schema, names, path, __i + __j + 1);
+        __at = 0;
+        * __j < __k {                               // the native parse straight away (rec_parse only for a
+            __one = __nihil_rec_parse_rt(__buf, __at, schema);  // line it does not take): one call a record
+            __one < 0 { __one = __nihil_rec_parse(__buf, __at, schema, names, path, __i + __j + 1); }
+            __rows[__i + __j] = __one;
+            __at = __at + __w;
             __j = __j + 1;
         }
         __i = __i + __k;

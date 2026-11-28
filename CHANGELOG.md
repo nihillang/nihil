@@ -6,6 +6,14 @@ before v2.0.
 
 ## Unreleased
 
+- Tables: writing a record takes its usual fields (INT from 0 to 10^8 − 1, BOOL, STRING that fits) in a function that
+  calls nothing, so its values stay in registers, and the rest (FLOAT, a field that does not fit) goes on from the
+  first such field as before; reading one, the table calls the native parse straight away, one call a record
+  instead of three; the same bytes and the same errors
+  - *Why:* The error messages made the whole of `rec_put` call other functions, so every field's type, width and value
+    went through memory. `bench/workload`'s table, 1,000,000 sales, on an M4 with `-native`: written 43 → 39 ms,
+    read 37 → 35.5 ms; 5% fewer instructions for the whole run
+
 - Writing a record (`@>> path, rows`, `$r`): an INT field of up to 8 digits, not negative, is made with no loop per
   digit (4 + 4, 2 + 2, 1 + 1 by multiplications, the zeros before the first digit turned into spaces at once) and each
   byte of the field written once, instead of spaces first, then a loop to count the digits and another to write
