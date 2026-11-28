@@ -29,6 +29,18 @@ each decision was made) is the reference for the language.
 Comments explain why, in plain English. Library code included in other
 programs names its locals with a `__` prefix (SPEC §18).
 
+## Developer Certificate of Origin
+
+Each commit of a pull request must carry a line
+
+    Signed-off-by: Your Name <your@email>
+
+which `git commit -s` adds. With it you state the
+[Developer Certificate of Origin 1.1](https://developercertificate.org/): that you
+wrote the change, or otherwise have the right to submit it under the project's
+license. There is no separate agreement to sign. A check on every pull request
+looks for the line; `git rebase --signoff main` adds it to commits made without it.
+
 ## License
 
 By contributing, you agree that your contributions are licensed under the MIT

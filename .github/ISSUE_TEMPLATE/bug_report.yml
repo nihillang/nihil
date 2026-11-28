@@ -1,0 +1,46 @@
+name: Bug report
+description: The compiler, the runtime or a program behaves wrongly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A security problem goes to SECURITY.md (privately), not here.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `nihil version`, or the commit you built.
+      placeholder: "4.15.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Linux x86-64
+        - macOS on Apple silicon (ARM64)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: The smallest program that shows it
+      description: Cut it down as far as you can. It is pasted as Nihil code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened
+      description: The output, the error message or the exit code of each.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Does it happen with `-O0`? With NIHIL_TRANSLATE=1 on a Mac? Since which version?

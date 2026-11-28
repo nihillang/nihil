@@ -6,6 +6,9 @@ before v2.0.
 
 ## Unreleased
 
+- Contributing: issue forms (a bug report, a proposal), a pull request checklist, and the Developer Certificate of
+  Origin: each commit of a pull request is signed off (`git commit -s`), checked by the `dco` workflow
+
 ## v4.15.0
 
 Tables are read and written several fields at once, maps and sorting take fewer calls, a division by a constant becomes
