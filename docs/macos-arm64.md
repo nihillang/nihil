@@ -14,7 +14,7 @@ version).
     macos/test-native-c.sh                tests/ and tests/stage1/ this way (NIHIL_O0=1, NIHIL_GC_TORTURE=1)
 
 `NIHIL_TRANSLATE=1 nihil …` keeps the way before v4.13, the translator of the next section, in
-v4.13 and v4.14, in case a program needs it (tell us). In v4.15 the translator and `arm64/rt.c`
+v4.13 to v4.15, in case a program needs it (tell us). In v4.16 the translator and `arm64/rt.c`
 leave the package.
 
 ## Before v4.13 (NIHIL_TRANSLATE=1): native through a translator

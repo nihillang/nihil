@@ -1,5 +1,6 @@
 # Every push and pull request: both compilers, their equivalence and the
-# collector, on a clean Ubuntu (x86_64), the same checks as on the notebook.
+# collector, on a clean Ubuntu (x86_64), the same checks as on the notebook;
+# and the ARM64 backend on macOS (macos/ci-native.sh).
 name: tests
 
 on:
@@ -70,3 +71,14 @@ jobs:
 
       - name: Tests, stage 1
         run: make test1
+
+  # the ARM64 backend (-native): the compiler from the latest release's, its fixed point, the tests in
+  # three ways (as usual, -O0, the collector under pressure)
+  macos-native:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The compiler straight into ARM64, its fixed point and the tests
+        run: bash macos/ci-native.sh
