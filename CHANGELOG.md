@@ -6,6 +6,11 @@ before v2.0.
 
 ## Unreleased
 
+## v4.20.0
+
+A program can read its command line. `argv()` in `std:env.nihil` gives the arguments it was started with, so a
+tool with options no longer needs a wrapper in another language to turn them into input.
+
 - `argv()` in `std:env.nihil`: the arguments the program was started with, after its own name, as `[STRING]`
   (`./prog a "b c" ""` gives `["a", "b c", ""]`; `nihil run prog.nihil a b` passes `a` and `b`). Linux reads
   /proc/self/cmdline, as `env` reads /proc/self/environ; on macOS the runtime gives that file from `_NSGetArgv`.
