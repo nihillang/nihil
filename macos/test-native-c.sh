@@ -20,7 +20,8 @@ for src in tests/*.nihil tests/stage1/*.nihil; do
     continue
   fi
   input=/dev/null; [ -f $name.in ] && input=$name.in
-  perl -e 'alarm shift; exec @ARGV' ${TIMEOUT:-60} $T/$n.bin < $input > $T/$n.out 2> $T/$n.err; code=$?
+  args=(); [ -f $name.args ] && while IFS= read -r a || [ -n "$a" ]; do args+=("$a"); done < $name.args
+  perl -e 'alarm shift; exec @ARGV' ${TIMEOUT:-60} $T/$n.bin ${args[@]+"${args[@]}"} < $input > $T/$n.out 2> $T/$n.err; code=$?
   exp=0; [ -f $name.code ] && exp=$(cat $name.code)
   : > $T/$n.exp; [ -f $name.out ] && cp $name.out $T/$n.exp
   if [ "$code" != "$exp" ]; then failed=$((failed + 1)); echo "FAILED  $src: exit $code, expected $exp $(head -c 120 $T/$n.err)"; continue; fi

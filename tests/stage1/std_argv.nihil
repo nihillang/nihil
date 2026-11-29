@@ -1,0 +1,7 @@
+// argv() (std:env.nihil): the arguments after the program's name, empty ones included (std_argv.args)
+@ "std:env.nihil";
+
+a = argv();
+>> $#a + " arguments\n";
+a : x { >> "[" + x + "]\n"; }
+>> $(#a > 0 && a[0] == "first") + "\n";

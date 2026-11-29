@@ -234,7 +234,7 @@ PRODUCT @{3} FILE = _;                      // delete by key
 total: 35.0
 2 records left</pre>
 <h2 id="std">10. The standard library</h2>
-<p>Libraries that ship with the compiler are included with <code>@ "std:name.nihil";</code>: <code>std:env.nihil</code> (configuration from <code>.env</code> and the environment), <code>std:json.nihil</code> (writing JSON), <code>std:time.nihil</code> (clocks: <code>now_us()</code> and <code>now_ms()</code> to time something), <code>std:math.nihil</code> (<code>sqrt</code>, <code>ln</code>, modular arithmetic and <code>is_prime</code>) and <code>std:mcp.nihil</code> (an MCP server for AI agents). Reading JSON is built into the library: a JSON value stays text, and each call takes a part of it.</p>
+<p>Libraries that ship with the compiler are included with <code>@ "std:name.nihil";</code>: <code>std:env.nihil</code> (configuration from <code>.env</code> and the environment, and <code>argv()</code>, the program's arguments), <code>std:json.nihil</code> (writing JSON), <code>std:time.nihil</code> (clocks: <code>now_us()</code> and <code>now_ms()</code> to time something), <code>std:math.nihil</code> (<code>sqrt</code>, <code>ln</code>, modular arithmetic and <code>is_prime</code>) and <code>std:mcp.nihil</code> (an MCP server for AI agents). Reading JSON is built into the library: a JSON value stays text, and each call takes a part of it.</p>
 <pre class="nihil">@ &quot;std:env.nihil&quot;;                          // libraries that ship with the compiler
 @ &quot;std:json.nihil&quot;;
 
