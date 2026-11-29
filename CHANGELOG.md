@@ -6,6 +6,15 @@ before v2.0.
 
 ## Unreleased
 
+- `argv()` in `std:env.nihil`: the arguments the program was started with, after its own name, as `[STRING]`
+  (`./prog a "b c" ""` gives `["a", "b c", ""]`; `nihil run prog.nihil a b` passes `a` and `b`). Linux reads
+  /proc/self/cmdline, as `env` reads /proc/self/environ; on macOS the runtime gives that file from `_NSGetArgv`.
+  The test suite passes the lines of `NAME.args` as arguments (tests/run.sh, macos/test-native-c.sh,
+  linux-arm64/test.sh); `tests/stage1/std_argv` checks an empty argument, spaces and UTF-8
+  - *Why:* a program could not read its command line, so a tool with options needed a second program in another
+    language (a CLI in Python, for a simulation engine written in Nihil) only to turn them into input. The name is
+    `argv`, not `args`: `args` is a parameter in `std:mcp.nihil` and in programs, and would collide
+
 ## v4.19.0
 
 A new library and a fix for macOS. `std:math.nihil` brings `sqrt` and `ln` on FLOAT, and `isqrt`, `mulmod`,

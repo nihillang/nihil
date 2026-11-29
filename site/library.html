@@ -176,7 +176,7 @@ protected calls that turn a runtime error into <code>_</code> (<code>r? = ?f(x);
 <div class="table-wrap"><table>
 <thead><tr><th>Include</th><th>Gives</th></tr></thead>
 <tbody>
-<tr><td><code>@ "std:env.nihil";</code></td><td><code>env(key, default)</code>, <code>env_int(key, default)</code>: the <code>.env</code> file of the current folder, and over it the process's environment</td></tr>
+<tr><td><code>@ "std:env.nihil";</code></td><td><code>env(key, default)</code>, <code>env_int(key, default)</code>: the <code>.env</code> file of the current folder, and over it the process's environment; <code>argv()</code>: the program's arguments after its name</td></tr>
 <tr><td><code>@ "std:json.nihil";</code></td><td><code>json_bool(b)</code>, <code>json_text(t)</code>, <code>json_text_or_null(t)</code>: helpers for writing JSON</td></tr>
 <tr><td><code>@ "std:time.nihil";</code></td><td><code>now_us()</code>, <code>now_ms()</code>: microseconds and milliseconds on the monotonic clock, to time something (subtract two readings); <code>unix_time()</code>: seconds since 1970 by the system clock</td></tr>
 <tr><td><code>@ "std:math.nihil";</code></td><td><code>sqrt(x)</code> (correctly rounded), <code>ln(x)</code>: square root and natural logarithm of a FLOAT; <code>isqrt(n)</code>, <code>mulmod(a, b, n)</code>, <code>powmod(b, e, n)</code>: integer square root and modular arithmetic with no overflow up to 2<sup>63</sup>; <code>is_prime(n)</code>: exact for every INT (deterministic Miller-Rabin)</td></tr>

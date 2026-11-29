@@ -77,26 +77,43 @@ __nihil_rt_sockaddr(l = 0) {
     : __a;
 }
 
-// one of the Linux files programs read (/proc/self/environ, /proc/uptime, /proc/sys/kernel/random/
-// uuid): a file of its own, already removed, with the contents, read from the start; else -2
+// the bytes of a NULL-ended vector of C strings, each with its NUL, as Linux lays out
+// /proc/self/environ and /proc/self/cmdline
+__nihil_rt_vec_bytes(vec = 0) {
+    __n = 0;
+    __k = 0;
+    * __nihil_peek(vec + 8 * __k) != 0 { __n = __n + __nihil_c("strlen", __nihil_peek(vec + 8 * __k)) + 1; __k = __k + 1; }
+    : __n;
+}
+
+// copies those bytes into buf
+__nihil_rt_vec_copy(vec = 0, buf = 0) {
+    __at = 0;
+    __k = 0;
+    * __nihil_peek(vec + 8 * __k) != 0 {
+        __e = __nihil_peek(vec + 8 * __k);
+        __m = __nihil_c("strlen", __e) + 1;
+        __nihil_c("memcpy", buf + __at, __e, __m);
+        __at = __at + __m;
+        __k = __k + 1;
+    }
+    : __at;
+}
+
+// one of the Linux files programs read (/proc/self/environ, /proc/self/cmdline, /proc/uptime,
+// /proc/sys/kernel/random/uuid): a file of its own, already removed, with the contents, read from
+// the start; else -2
 __nihil_rt_virtual_fd(path = 0) {
     __b = __nihil_c("calloc", 1, 64);
     __n = 0;
-    __nihil_rt_is(path, "/proc/self/environ") == true {
-        __env = __nihil_peek(__nihil_c("_NSGetEnviron"));
-        __k = 0;
-        * __nihil_peek(__env + 8 * __k) != 0 { __n = __n + __nihil_c("strlen", __nihil_peek(__env + 8 * __k)) + 1; __k = __k + 1; }
+    __vec = 0;
+    __nihil_rt_is(path, "/proc/self/environ") == true { __vec = __nihil_peek(__nihil_c("_NSGetEnviron")); }
+    __nihil_rt_is(path, "/proc/self/cmdline") == true { __vec = __nihil_peek(__nihil_c("_NSGetArgv")); }
+    __vec != 0 {
+        __n = __nihil_rt_vec_bytes(__vec);
         __nihil_c("free", __b);
         __b = __nihil_c("calloc", 1, __n + 1);
-        __at = 0;
-        __k = 0;
-        * __nihil_peek(__env + 8 * __k) != 0 {
-            __e = __nihil_peek(__env + 8 * __k);
-            __m = __nihil_c("strlen", __e) + 1;
-            __nihil_c("memcpy", __b + __at, __e, __m);
-            __at = __at + __m;
-            __k = __k + 1;
-        }
+        __nihil_rt_vec_copy(__vec, __b);
     } || __nihil_rt_is(path, "/proc/uptime") == true {
         __ts = __nihil_c("calloc", 1, 16);
         __nihil_c32("clock_gettime", 6, __ts);

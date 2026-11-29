@@ -5,6 +5,7 @@
 #     NAME.code             expected exit code    (default: 0)
 #     NAME.stderr           expected stderr       (optional; not checked without the file)
 #     NAME.in               program stdin         (default: empty)
+#     NAME.args             program arguments, one per line (default: none)
 #   tests/errors/NAME.nihil   compilation must FAIL;
 #     NAME.err              text expected in the compiler's stderr
 #   DIRS="tests tests/stage1" also runs the stage-1-only tests (M7+)
@@ -28,7 +29,8 @@ run_dir() {
     perm=$(stat -c %a "$bin")
     if [ "$perm" != 755 ]; then fail "$base" "permission $perm, expected 755"; continue; fi
     input=/dev/null; [ -f "$name.in" ] && input="$name.in"
-    "$bin" >"$TMP/out" 2>"$TMP/stderr" <"$input"; code=$?
+    args=(); [ -f "$name.args" ] && while IFS= read -r a || [ -n "$a" ]; do args+=("$a"); done <"$name.args"
+    "$bin" ${args[@]+"${args[@]}"} >"$TMP/out" 2>"$TMP/stderr" <"$input"; code=$?
     exp_code=0; [ -f "$name.code" ] && exp_code=$(cat "$name.code")
     : >"$TMP/exp"; [ -f "$name.out" ] && cp "$name.out" "$TMP/exp"
     if [ "$code" != "$exp_code" ]; then fail "$base" "exit code $code, expected $exp_code $(cat "$TMP/stderr")"; continue; fi

@@ -708,7 +708,7 @@ point and floatcheck with it.
   - Every `tests/NAME.nihil` is compiled and run. Its output is compared with
     `NAME.out` (default: empty), its exit code with `NAME.code` (default: `0`),
     its stderr with `NAME.stderr` (if present), and it reads `NAME.in` as input
-    (if present). `readelf` must accept the binary, and its mode must be `755`.
+    (if present) and gets the lines of `NAME.args` as its arguments (if present). `readelf` must accept the binary, and its mode must be `755`.
   - Every `tests/errors/NAME.nihil` **must fail** to compile, and its stderr must
     contain the text of `NAME.err`.
 - `make test1` runs the same suite, plus `tests/stage1/`, with stage 1;
@@ -784,7 +784,8 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   nothing has to be installed next to the program. A relative inclusion inside a
   library names another library. An unknown name is a compile error that lists the
   libraries. Today: `std:env.nihil` (the `.env` file and the environment: `env(key,
-  default)`, `env_int`), `std:json.nihil` (`json_bool`, `json_text`,
+  default)`, `env_int`; and `argv()`, the program's arguments after its name, as
+  `[STRING]`), `std:json.nihil` (`json_bool`, `json_text`,
   `json_text_or_null`), `std:mcp.nihil` (an MCP server over stdio: `mcp_serve`,
   `arg_int`, `arg_text`; §27) and `std:time.nihil` (clocks: `now_us()` and `now_ms()`,
   microseconds and milliseconds on the monotonic clock, for timing; `unix_time()`, seconds
@@ -1907,6 +1908,7 @@ every turn, so the list can grow inside the loop.
 | **v4.12:** a model's methods inside a query (§21.1) | The rules a model keeps in its methods could not be used to filter, sort or add up. A query already lets the element's field names stand for its fields; its method names now stand for its methods, dispatched. A name that also means something callable in the program is refused, so no program changes meaning silently |
 | **v4.13:** macOS compiles with `-native` (the compiler writes ARM64 itself); maps look a key up once to update it | One way per platform, each native: the translator of the x86-64 code stays one version as a fallback, then goes. A map keeps the slot its last read looked at, checked before use, so no program sees a difference but its speed |
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
+| **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |
 | **v4.17:** Linux on ARM64 (`-native-linux`), with no C library; `@>> path, list;` writes a LIST of records | The ARM64 backend existed: only the system around it was macOS's, so Linux on ARM64 takes a layer of its own and the few C functions the runtime calls, written over the kernel's calls, and keeps x86-64 Linux's promise of executables that need nothing. Writing a LIST took a copy into an ARRAY only to hand it to the writer; the file and the errors are the same |
