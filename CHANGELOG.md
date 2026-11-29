@@ -15,6 +15,13 @@ before v2.0.
   - *Why:* a study of prime numbers written in Nihil carried its own `ln` and Montgomery code, and its first
     version of `ln` lost 10 ulp just below 1; numbers belong in the standard library, written and checked once
 
+- macOS: `path.list()` no longer runs out of file descriptors. The runtime reads a directory through a DIR opened
+  on a copy of its descriptor, and closing it closed only the copy: after about 250 listings `list()` gave an empty
+  list, and the IDE showed every project empty after a few minutes of use. The table of directories being read also
+  grows from 256 descriptors to 4096 (Linux reads directories with its own call and never had it)
+  - *Why:* a long-running program that lists directories (the IDE's server polls the project's files) stopped seeing
+    any file
+
 ## v4.18.1
 
 The documents only: new examples in the specification and the tests (a BUDGET and its PRODUCTs, orders and

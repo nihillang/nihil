@@ -3,7 +3,7 @@
 // The prelude speaks Linux (it is the same on both systems): __nihil_syscall([n, a1 … a6]) comes
 // here (RT_SYSCALL) and is made with the functions of macOS's C library.
 
-__nihil_rt_dirs = [0 ; 256];               // a directory read by getdents64: its DIR (opendir)
+__nihil_rt_dirs = [0 ; 4096];              // a directory read by getdents64: its DIR (fdopendir of a dup of its fd)
 
 // macOS's errno → Linux's (1 … 34 are the same)
 __nihil_rt_errno() {
@@ -151,7 +151,7 @@ __nihil_rt_virtual_fd(path = 0) {
 
 // getdents64(fd, buf, cap): Linux's records (d_ino, d_off, d_reclen, d_type, d_name), from readdir
 __nihil_rt_getdents(fd = 0, buf = 0, cap = 0) {
-    fd < 0 || fd >= 256 { : -9; }
+    fd < 0 || fd >= #__nihil_rt_dirs { : -24; }                           // EMFILE: past the table
     __nihil_rt_dirs[fd] == 0 {
         __copy = __nihil_c32("dup", fd);
         __d = 0;
@@ -180,12 +180,14 @@ __nihil_rt_getdents(fd = 0, buf = 0, cap = 0) {
     : __used;
 }
 
-// close(fd) → 0 or -errno (Linux's): a directory's descriptor is closed by its closedir
+// close(fd) → 0 or -errno (Linux's): a directory read by getdents64 has its DIR closed first (closedir
+// closes the dup it was opened on), then fd itself; closing only the DIR left fd open, and a program that
+// lists directories again and again (the IDE's server) ran out of descriptors: list() then gave nothing
 __nihil_rt_close(fd = 0) {
-    fd >= 0 && fd < 256 && __nihil_rt_dirs[fd] != 0 {
+    fd >= 0 && fd < #__nihil_rt_dirs && __nihil_rt_dirs[fd] != 0 {
         __d = __nihil_rt_dirs[fd];
         __nihil_rt_dirs[fd] = 0;
-        : __nihil_rt_res(__nihil_c32("closedir", __d));
+        __nihil_c32("closedir", __d);
     }
     : __nihil_rt_res(__nihil_c32("close", fd));
 }
