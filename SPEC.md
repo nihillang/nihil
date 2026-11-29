@@ -1130,27 +1130,27 @@ Its first parameter is the record itself, and it is called on a record with a
 `.`, like the library (§21):
 
 ```text
-SHELF = @[module: INT(3); level: INT(3); width: FLOAT(12); used: FLOAT(12)];
+BUDGET = @[store: INT(3); month: INT(3); limit: FLOAT(12); spent: FLOAT(12)];
 
-SHELF.free(s = SHELF()) {                // s is the record ("self")
-    : s.width - s.used;
+BUDGET.free(b = BUDGET()) {              // b is the record ("self")
+    : b.limit - b.spent;
 }
 
-SHELF.place(s = SHELF(), it = ITEM()) {
-    s.used = s.used + it.width * .it.fronts;     // a record is a reference: this shelf changes
+BUDGET.buy(b = BUDGET(), p = PRODUCT()) {
+    b.spent = b.spent + p.price * .p.qty;        // a record is a reference: this budget changes
 }
 
-top = SHELF(1, 5, 338.0, 300.0);
+top = BUDGET(1, 5, 338.0, 300.0);
 >> top.free();                           // 38.0
-top.place(soap);
-shelves[i].free() > 0.0 { … }
+top.buy(soap);
+budgets[i].free() > 0.0 { … }
 >> top.grow(10.0).free();                // calls chain when a method returns a record
 ```
 
 - The name is `MODEL.name`, with the `.` touching both names. It takes no name
   away from the program: `free` can still be a variable or another method, and
   two models can each have a `free`.
-- The first parameter must have the model's type (`s = SHELF()`); the others
+- The first parameter must have the model's type (`b = BUDGET()`); the others
   are as in any method (§9).
 - `value.name(…)` is resolved when compiling, from the model of the value: it is
   an ordinary call, with no table of methods and no cost. A name the model does
@@ -1465,7 +1465,7 @@ Each call reads its part from the start, so to visit every value of a large
 object use `json_values()` (one pass) rather than `json(key)` for each key.
 Reading is tolerant: an array or object that is cut short gives what was
 complete. The loop that finds where a value ends is native (`rt_json_end`), so a 10 MB file of
-planograms is read and walked in about 0.1 s (about 90 MB/s).
+records is read and walked in about 0.1 s (about 90 MB/s).
 
 A name the type does not have is a compile error that lists the ones it has:
 
@@ -1738,11 +1738,11 @@ finds, so nothing else changes.
 > v4.0: `tests/stage1/to_json.nihil` and `from_json.nihil`.
 
 ```text
->> plan.to_json();                       // a record: {"id": 293, "store": 1, "name": "REFRIGERANTES", …}
->> plans.to_json();                      // an ARRAY: [{…}, {…}]
+>> order.to_json();                      // a record: {"id": 293, "store": 1, "name": "SOFT DRINKS", …}
+>> orders.to_json();                     // an ARRAY: [{…}, {…}]
 >> totals.to_json();                     // a MAP: {"1": 12.5, "2": 3.0}
-p = PLANOGRAM.from_json(text);           // a record from a JSON object
-ps = PLANOGRAM.from_json_items(text);    // an ARRAY of records from a JSON array of objects
+o = ORDER.from_json(text);               // a record from a JSON object
+os = ORDER.from_json_items(text);        // an ARRAY of records from a JSON array of objects
 ```
 
 - `x.to_json()` works on every type and gives a STRING:
@@ -1763,7 +1763,7 @@ ps = PLANOGRAM.from_json_items(text);    // an ARRAY of records from a JSON arra
   - a number is accepted for a FLOAT field (`18` → `18.0`), and a text holding a number for
     an INT or FLOAT field (`"4"` → `4`);
   - any other mismatch is a runtime error, which `?` catches:
-    `field 'fronts' of ITEM is not an INT in the JSON: "many"`;
+    `field 'qty' of ITEM is not an INT in the JSON: "many"`;
   - the whole text must be one valid JSON object by JSON's grammar (RFC 8259), with only
     spaces after it: a cut or broken document (`{"qty": 5`, a comma too many, unpaired
     brackets, a bad escape, a `\u` surrogate without its pair, text after the object) is a runtime error,
@@ -1785,8 +1785,8 @@ server (`std:mcp.nihil`, §16): their parameters already have names, types (from
 defaults) and defaults, and the comment above them describes them.
 
 ```text
-// the proposed fronts of a planogram for a month
-tool_proposal(plan = 0, month = 12) { … }
+// the sales of a store in a month
+tool_sales(store = 0, month = 12) { … }
 
 >> tools("tool_");                                   // the tools, as the JSON array MCP's tools/list wants
 r? = ?call_tool("tool_", name, arguments);           // calls one by name with a JSON object of arguments
@@ -1919,11 +1919,11 @@ every turn, so the list can grow inside the loop.
 | **v4.3:** automatic keys `#+id: INT(w)`: `@{}>>` numbers a record whose key is 0, with the counter in `path.nihil-seq` | Tables with a key had to compute the next number in every program (`#rows + 1`, which repeats a number after a deletion); the counter belongs to the table, and a deleted number is never given again |
 | **v4.2:** the standard library: `@ "std:name.nihil";` (§16), kept inside the compiler | Libraries every program needs (configuration, JSON, MCP) were copied into each project; now they ship with the language |
 | **v4.1:** inclusions compared by their normalized path (`.`, empty segments and `dir/..` removed) | A program and a server that share files reached each one by a different relative path (`api/../services/../models/x.nihil`, `database/../models/x.nihil`): the same file was included twice and its models clashed |
-| **v4.0:** protected calls `?f()` and `?!`; `x.to_json()`, `MODEL.from_json(text)`, `MODEL.from_json_items(text)`; `tools("prefix")` and `call_tool("prefix", name, arguments)` | The planogram's MCP server showed what a server in Nihil lacks (docs/v4.0-mcp.md): one bad request ended the whole server, every answer was JSON assembled by hand, and every tool was declared twice (its method and its schema). A runtime error can now be a missing value, any value can be written as JSON and read back into a record, and the tools come from the methods themselves |
+| **v4.0:** protected calls `?f()` and `?!`; `x.to_json()`, `MODEL.from_json(text)`, `MODEL.from_json_items(text)`; `tools("prefix")` and `call_tool("prefix", name, arguments)` | A real MCP server written in Nihil showed what a server in Nihil lacks (docs/v4.0-mcp.md): one bad request ended the whole server, every answer was JSON assembled by hand, and every tool was declared twice (its method and its schema). A runtime error can now be a missing value, any value can be written as JSON and read back into a record, and the tools come from the methods themselves |
 | **v3.12:** `c.read()`, `url.http_open(method, type, body)` | Showing an answer while it is written: a local model takes a minute for a long answer, and the screen should not stay still. The headers are read one byte at a time, so nothing of the body is taken before the program reads it |
-| **v3.11:** the client side of the network: `host.connect(port)`, `url.http_get()`, `http_post`, `http_request`, `resp.http_status()` | A program can now ask other servers (an LLM served by Ollama, another planogram server) instead of only answering. The first use is an agent in Nihil that talks to a local model and calls the planogram's tools in the same process |
-| **v3.10:** `req.http_header(name)`, `req.http_host_is_local()`; `respond` no longer sends `Access-Control-Allow-Origin: *`; the IDE checks the host and a secret token, refuses hidden folders as projects, control bytes in paths, and serves only `.nihil` files; a path with a zero byte inside is refused everywhere (`@`, `@?`, `@>>`, `read_at`, the directory functions, `cmd.start`); accepted connections have a read deadline of 15 s; the IDE's programs run in `build/runs`, at most 8 at a time | A security review found that any page open in the browser could use the IDE through the SSH tunnel (read keys, write and run a program) and read the planogram's data: the `*` let other sites read the answers, and nothing checked who was asking. A server for one machine now answers only to it and to its own page |
-| **v3.9:** methods of a model: `MODEL.name(self = MODEL(), …) { … }`, called as `record.name(…)` | Programs organized around their data (a planogram, its shelves and items) read better when the operations live with the model. The `.` already called the library on a value; extending it to the program's own models needs no keyword and no runtime dispatch. Inheritance is left out: composition covers it and keeps the language small |
+| **v3.11:** the client side of the network: `host.connect(port)`, `url.http_get()`, `http_post`, `http_request`, `resp.http_status()` | A program can now ask other servers (an LLM served by Ollama, another MCP server) instead of only answering. The first use is an agent in Nihil that talks to a local model and calls an MCP server's tools in the same process |
+| **v3.10:** `req.http_header(name)`, `req.http_host_is_local()`; `respond` no longer sends `Access-Control-Allow-Origin: *`; the IDE checks the host and a secret token, refuses hidden folders as projects, control bytes in paths, and serves only `.nihil` files; a path with a zero byte inside is refused everywhere (`@`, `@?`, `@>>`, `read_at`, the directory functions, `cmd.start`); accepted connections have a read deadline of 15 s; the IDE's programs run in `build/runs`, at most 8 at a time | A security review found that any page open in the browser could use the IDE through the SSH tunnel (read keys, write and run a program) and read a project's data: the `*` let other sites read the answers, and nothing checked who was asking. A server for one machine now answers only to it and to its own page |
+| **v3.9:** methods of a model: `MODEL.name(self = MODEL(), …) { … }`, called as `record.name(…)` | Programs organized around their data (orders, their lines and products) read better when the operations live with the model. The `.` already called the library on a value; extending it to the program's own models needs no keyword and no runtime dispatch. Inheritance is left out: composition covers it and keeps the language small |
 | **v3.8:** directories and processes: `path.list()`, `is_dir`, `is_file`, `make_dir`, `remove`, `size`, `read_from`; `cmd.start(out, err, dir)`, `run`; `p.write`, `close_input`, `done`, `wait`, `kill` | Tools around the language (the IDE, data collection) needed to list folders and run programs. One kernel-call routine in the runtime and the rest in the prelude keeps the assembly small and the library testable; the IDE server moved from Python to Nihil |
 | **v3.7:** `contains`, `starts_with`, `ends_with` on STRING, ARRAY and MAP (the old `has`, `starts`, `ends` kept as synonyms); `upper`/`lower` change the Latin-1 letters too; the network gives `_` or `false` instead of `-errno`; faster reading: text → FLOAT by Clinger's fast path, native copies and JSON scanning, `@` of files with no size (`/proc`, pipes) | Names that other languages' libraries use, one way to report a failure across the library (optionals, not error codes), and upper case that works for Portuguese, Spanish, French and German text. Reading tables of decimals went from 14 to about 100 MB/s and JSON from 23 to 90 MB/s: the exact big-integer conversion stays for the rare numbers with more than 15 digits or a power of ten beyond 22 |
 | **v3.6:** a TCP server and HTTP: `port.listen()`, `accept`, `receive`, `respond`, `http_path`, `http_param` | Serving analyses as JSON from one place, instead of one generated page per analysis. Calls on INT keep the language free of reserved words, as the library does |

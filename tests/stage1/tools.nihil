@@ -1,6 +1,6 @@
 // tools("prefix") and call_tool("prefix", name, arguments) (SPEC §27): the methods whose names
 // start with the prefix, as tools for agents (MCP), and calling one by name
-SHELF = @[module: INT(3); width: FLOAT(8)];
+PRICE = @[product: INT(3); value: FLOAT(8)];
 
 // the area of a rectangle,
 // in square units
@@ -12,8 +12,8 @@ tool_hello(name = "world", loud = false) {
     : "hello, " + name;
 }
 
-// a shelf
-tool_shelf(module = 1) { : SHELF(module, 338.0); }
+// a product's price
+tool_price(product = 1) { : PRICE(product, 338.0); }
 
 helper(x = 0) { : x; }                 // not a tool: another prefix
 
@@ -21,7 +21,7 @@ helper(x = 0) { : x; }                 // not a tool: another prefix
 >> call_tool("tool_", "area", "{\"width\": 2.5, \"height\": 4}") || "?"; >> "\n";
 >> call_tool("tool_", "hello", "{}") || "?"; >> "\n";
 >> call_tool("tool_", "hello", "{\"name\": \"Nihil\", \"loud\": true}") || "?"; >> "\n";
->> call_tool("tool_", "shelf", "{\"module\": \"3\"}") || "?"; >> "\n";   // a number given as text
+>> call_tool("tool_", "price", "{\"product\": \"3\"}") || "?"; >> "\n";   // a number given as text
 u? = call_tool("tool_", "nope", "{}");
 >> u; >> "\n";
 

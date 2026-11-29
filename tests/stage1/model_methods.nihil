@@ -1,40 +1,40 @@
 // methods of a data model (SPEC §20.6): MODEL.name(self = MODEL(), …) { … }, called as value.name(…)
-SHELF = @[module: INT(3); level: INT(3); width: FLOAT(12); used: FLOAT(12)];
-ITEM = @[name: STRING(20); width: FLOAT(8); fronts: INT(4)];
+BUDGET = @[store: INT(3); month: INT(3); limit: FLOAT(12); spent: FLOAT(12)];
+PRODUCT = @[name: STRING(20); price: FLOAT(8); qty: INT(4)];
 
-SHELF.free(s = SHELF()) {
-    : s.width - s.used;
+BUDGET.free(s = BUDGET()) {
+    : s.limit - s.spent;
 }
 
-SHELF.fits(s = SHELF(), it = ITEM()) {
-    : it.width * .it.fronts <= s.free();          // a method calling another one
+BUDGET.fits(s = BUDGET(), it = PRODUCT()) {
+    : it.price * .it.qty <= s.free();          // a method calling another one
 }
 
-SHELF.place(s = SHELF(), it = ITEM()) {
-    s.used = s.used + it.width * .it.fronts;      // records are references: the shelf changes
+BUDGET.buy(s = BUDGET(), it = PRODUCT()) {
+    s.spent = s.spent + it.price * .it.qty;      // records are references: the budget changes
 }
 
-SHELF.grow(s = SHELF(), extra = 0.0) {
-    : SHELF(s.module, s.level, s.width + extra, s.used);   // a new record
+BUDGET.grow(s = BUDGET(), extra = 0.0) {
+    : BUDGET(s.store, s.month, s.limit + extra, s.spent);   // a new record
 }
 
-ITEM.free(it = ITEM()) {                          // the same name in another model
-    : "item " + it.name;
+PRODUCT.free(it = PRODUCT()) {                          // the same name in another model
+    : "product " + it.name;
 }
 
-ITEM.label(it = ITEM()) {
-    : it.name + " ×" + $it.fronts;
+PRODUCT.label(it = PRODUCT()) {
+    : it.name + " ×" + $it.qty;
 }
 
-top = SHELF(1, 5, 338.0, 300.0);
-soap = ITEM("soap", 12.5, 2);
-rice = ITEM("rice", 30.0, 2);
+top = BUDGET(1, 5, 338.0, 300.0);
+soap = PRODUCT("soap", 12.5, 2);
+rice = PRODUCT("rice", 30.0, 2);
 >> $top.free() + " " + $top.fits(soap) + " " + $top.fits(rice) + "\n";
-top.place(soap);
+top.buy(soap);
 >> $top.free() + " " + soap.free() + " " + soap.label() + "\n";
-shelves = [SHELF(1, 1, 100.0, 0.0), SHELF(1, 2, 100.0, 80.0)];
+budgets = [BUDGET(1, 1, 100.0, 0.0), BUDGET(1, 2, 100.0, 80.0)];
 i = 0;
-* i < #shelves { >> $shelves[i].free() + " "; i = i + 1; }
+* i < #budgets { >> $budgets[i].free() + " "; i = i + 1; }
 >> "\n";
 >> $top.grow(10.0).free() + " " + $top.free() + "\n";
-top.fits(rice) { >> "rice fits\n"; } || { >> "no room for rice\n"; }
+top.fits(rice) { >> "rice fits the budget\n"; } || { >> "no budget left for rice\n"; }

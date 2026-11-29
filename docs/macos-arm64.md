@@ -124,7 +124,7 @@ otherwise. It reaches the system with intrinsics the compiler knows only with `-
 
 All of src/runtime.asm's routines are there, with their messages. The tests pass (optimized, `-O0`,
 and with the collector every 64 KiB), the compiler built this way gives the same output (its fixed
-point), and the planogram server serves the same pages. Written in Nihil, the hottest routines
+point), and a real server written in Nihil serves the same pages. Written in Nihil, the hottest routines
 were slower than in C at first (reading a table of a million records: 60 → 120 ms); the code the
 compiler writes then learned registers for arguments and more of them for locals (below), and the
 routines their own fast ways: 86–93 ms now. What is left is mostly `rec_parse`, whose loop has more
