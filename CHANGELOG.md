@@ -6,6 +6,15 @@ before v2.0.
 
 ## Unreleased
 
+- `std:math.nihil`, numbers the library did not have: `sqrt(x)` (correctly rounded) and `ln(x)` (within 2 ulp)
+  on FLOAT, with nan, inf and 0 handled; and on INT `isqrt(n)`, `mulmod(a, b, n)`, `powmod(b, e, n)` and
+  `is_prime(n)`, a deterministic Miller-Rabin with the first 12 prime bases, exact for every INT. `mulmod` and
+  `powmod` never overflow: past 2^31.5 they build the 128-bit product from 32-bit halves (Montgomery
+  multiplication for odd moduli, doubling otherwise). Checked against Python on 318,000 square roots (all equal),
+  1,000 logarithms and 18,000 integer cases; `tests/stage1/std_math`
+  - *Why:* a study of prime numbers written in Nihil carried its own `ln` and Montgomery code, and its first
+    version of `ln` lost 10 ulp just below 1; numbers belong in the standard library, written and checked once
+
 ## v4.18.1
 
 The documents only: new examples in the specification and the tests (a BUDGET and its PRODUCTs, orders and
