@@ -63,7 +63,8 @@ INTROS = [
     "Libraries that ship with the compiler are included with <code>@ \"std:name.nihil\";</code>: " +
       "<code>std:env.nihil</code> (configuration from <code>.env</code> and the environment), " +
       "<code>std:json.nihil</code> (writing JSON), <code>std:time.nihil</code> (clocks: " +
-      "<code>now_us()</code> and <code>now_ms()</code> to time something) and <code>std:mcp.nihil</code> " +
+      "<code>now_us()</code> and <code>now_ms()</code> to time something), <code>std:math.nihil</code> " +
+      "(<code>sqrt</code>, <code>ln</code>, modular arithmetic and <code>is_prime</code>) and <code>std:mcp.nihil</code> " +
       "(an MCP server for AI agents). Reading JSON is built into the library: a JSON value stays text, and each call takes a " +
       "part of it.",
     "Variables assigned at the top level are <b>globals</b>, and a name that belongs to a global always " +

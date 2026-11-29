@@ -788,7 +788,9 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   `json_text_or_null`), `std:mcp.nihil` (an MCP server over stdio: `mcp_serve`,
   `arg_int`, `arg_text`; §27) and `std:time.nihil` (clocks: `now_us()` and `now_ms()`,
   microseconds and milliseconds on the monotonic clock, for timing; `unix_time()`, seconds
-  since 1970 by the system clock). Their locals start with `__` (§18).
+  since 1970 by the system clock) and `std:math.nihil` (`sqrt` and `ln` on FLOAT; `isqrt`,
+  `mulmod`, `powmod` and `is_prime` on INT, modular arithmetic without overflow up to 2^63 and
+  a primality test exact for every INT). Their locals start with `__` (§18).
 - Error messages point to the original file and line, e.g.
   `nihilc: src1/lexer.nihil:12:5: …` and `it is created on line 2 in util.nihil`.
 - Implementation: each file is read into the raw-files arena and copied into the
@@ -1905,6 +1907,7 @@ every turn, so the list can grow inside the loop.
 | **v4.12:** a model's methods inside a query (§21.1) | The rules a model keeps in its methods could not be used to filter, sort or add up. A query already lets the element's field names stand for its fields; its method names now stand for its methods, dispatched. A name that also means something callable in the program is refused, so no program changes meaning silently |
 | **v4.13:** macOS compiles with `-native` (the compiler writes ARM64 itself); maps look a key up once to update it | One way per platform, each native: the translator of the x86-64 code stays one version as a fallback, then goes. A map keeps the slot its last read looked at, checked before use, so no program sees a difference but its speed |
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
+| **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |
 | **v4.17:** Linux on ARM64 (`-native-linux`), with no C library; `@>> path, list;` writes a LIST of records | The ARM64 backend existed: only the system around it was macOS's, so Linux on ARM64 takes a layer of its own and the few C functions the runtime calls, written over the kernel's calls, and keeps x86-64 Linux's promise of executables that need nothing. Writing a LIST took a copy into an ARRAY only to hand it to the writer; the file and the errors are the same |
 | **v4.16:** macOS compiles only with `-native`: the translator of the x86-64 code and its C runtime are removed | One way per platform, each native, as announced in v4.13: three versions with the native backend as the default and checked on every push showed no program needing the fallback. `NIHIL_TRANSLATE=1` prints a note and compiles natively |

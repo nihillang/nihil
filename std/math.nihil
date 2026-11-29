@@ -1,0 +1,204 @@
+// =============================================================================
+// std/math.nihil — real functions, and modular arithmetic on 64-bit integers.
+// Include it with @ "std:math.nihil"; (SPEC §16).
+//   sqrt(x)           FLOAT: the square root, correctly rounded; nan for x < 0
+//   ln(x)             FLOAT: the natural logarithm (within 2 ulp); -inf for 0, nan for x < 0
+//   isqrt(n)          INT: the integer square root, the largest r with r*r <= n (n >= 0)
+//   mulmod(a, b, n)   INT: a*b mod n, for 0 <= a, b and 0 < n, without overflow
+//   powmod(b, e, n)   INT: b^e mod n, for 0 <= b, 0 <= e and 0 < n
+//   is_prime(n)       BOOL: whether n is prime, exact for every INT (deterministic Miller-Rabin)
+// =============================================================================
+
+// The INT is signed and wraps at 64 bits. Sums, differences and the low half of a product are
+// the same signed or unsigned, so the unsigned arithmetic below only needs care in comparisons
+// (flip the sign bit first) and right shifts (mask off the copies of the sign bit).
+__MATH_SIGN = 0x8000000000000000;
+__MATH_LOW32 = 0xFFFFFFFF;
+__MATH_LN2_HI = 0.6931471803691238;                      // ln 2 = HI + LO, with HI's low bits zero,
+__MATH_LN2_LO = 1.9082149292705877e-10;                  // so k·HI is exact (Cody-Waite)
+__MATH_HUGE = 1.7976931348623157e308;
+
+// a < b, both read as unsigned
+__math_ult(a = 0, b = 0) { : (a ^ __MATH_SIGN) < (b ^ __MATH_SIGN); }
+
+// logical right shift (Nihil's >> is arithmetic), 1 <= k <= 63
+__math_shr(x = 0, k = 1) { : (x >> k) & ((1 << (64 - k)) - 1); }
+
+// (a + b) mod n for 0 <= a, b < n, without overflow
+__math_addmod(a = 0, b = 0, n = 0) {
+    a >= n - b { : a - (n - b); }
+    : a + b;
+}
+
+sqrt(x = 0.0) {
+    x != x || x == 0.0 || x > __MATH_HUGE { : x; }           // nan, ±0 and inf are their own roots
+    x < 0.0 { : 0.0 / 0.0; }
+    // x = m · 4^k with m in [1, 4), so sqrt(x) = sqrt(m) · 2^k, and Newton starts close
+    __k = 0;
+    * x >= 4.0 { x = x / 4.0; __k = __k + 1; }
+    * x < 1.0 { x = x * 4.0; __k = __k - 1; }
+    __r = (1.0 + x) / 2.0;
+    6 { __r = (__r + x / __r) / 2.0; }                      // quadratic: 6 steps pass 53 bits
+    // Newton can stop one ulp off, mostly when the root is near the midpoint of two doubles (as
+    // for the largest double), so r is checked exactly. r is in [1, 2], where doubles are 2^-52
+    // apart. r² is split exactly into p + err (Dekker's product: r cut in two 26-bit halves), and
+    // x - p is exact because the two are close. With the exact residual
+    // e = x - r², r is one too high when sqrt(x) < r - h (h = 2^-53), that is e < -2rh + h², and
+    // one too low when sqrt(x) > r + h, that is e > 2rh + h². e + 2rh cancels exactly, so the
+    // tiny h² still counts in the comparison.
+    __c = 134217729.0 * __r;
+    __rh = __c - (__c - __r);
+    __rl = __r - __rh;
+    __p = __r * __r;
+    __e = (x - __p) - (((__rh * __rh - __p) + 2.0 * __rh * __rl) + __rl * __rl);
+    __r > 1.0 && __e + 2.0 * __r * 1.1102230246251565e-16 < 1.232595164407831e-32 {
+        __r = __r - 2.220446049250313e-16;
+    } || __r < 2.0 && __e - 2.0 * __r * 1.1102230246251565e-16 > 1.232595164407831e-32 {
+        __r = __r + 2.220446049250313e-16;
+    }
+    * __k > 0 { __r = __r * 2.0; __k = __k - 1; }
+    * __k < 0 { __r = __r / 2.0; __k = __k + 1; }
+    : __r;
+}
+
+ln(x = 1.0) {
+    x != x || x > __MATH_HUGE { : x; }
+    x == 0.0 { : -1.0 / 0.0; }
+    x < 0.0 { : 0.0 / 0.0; }
+    // x = m · 2^k with m in [√½, √2), and ln(m) = 2·atanh((m - 1)/(m + 1)), whose series
+    // converges fast because |(m - 1)/(m + 1)| < 0.18. Centering m on 1 (not [1, 2)) keeps
+    // x just below 1 from becoming -ln 2 + ln(1.9...), which cancels digits.
+    __k = 0;
+    * x >= 1.4142135623730951 { x = x / 2.0; __k = __k + 1; }
+    * x < 0.7071067811865476 { x = x * 2.0; __k = __k - 1; }
+    __t = (x - 1.0) / (x + 1.0);
+    __t2 = __t * __t;
+    __term = __t;
+    __sum = 0.0;
+    __j = 1;
+    * __j < 40 { __sum = __sum + __term / .__j; __term = __term * __t2; __j = __j + 2; }
+    : .__k * __MATH_LN2_HI + (2.0 * __sum + .__k * __MATH_LN2_LO);
+}
+
+isqrt(n = 0) {
+    n < 2 { : n; }
+    __r = #sqrt(.n);                                          // off by at most one or two
+    * __r > n / __r { __r = __r - 1; }                        // r*r > n, compared without overflow
+    * __r + 1 <= n / (__r + 1) { __r = __r + 1; }
+    : __r;
+}
+
+// a*b mod n by doubling: about 63 rounds, for any n
+__math_mulmod_slow(a = 0, b = 0, n = 0) {
+    __r = 0;
+    a = a % n;
+    b = b % n;
+    * b > 0 {
+        b & 1 == 1 { __r = __math_addmod(__r, a, n); }
+        a = __math_addmod(a, a, n);
+        b = b >> 1;
+    }
+    : __r;
+}
+
+mulmod(a = 0, b = 0, n = 1) {
+    a = a % n;
+    b = b % n;
+    a < 3037000500 && b < 3037000500 { : a * b % n; }        // the product fits in 63 bits
+    : __math_mulmod_slow(a, b, n);
+}
+
+// ---- Montgomery multiplication, R = 2^64, for odd n: no division in the loop ----
+
+// the high 64 bits of the unsigned product a*b, built from 32-bit halves
+__math_mulhi(a = 0, b = 0) {
+    __a0 = a & __MATH_LOW32; __a1 = __math_shr(a, 32);
+    __b0 = b & __MATH_LOW32; __b1 = __math_shr(b, 32);
+    __p00 = __a0 * __b0; __p01 = __a0 * __b1; __p10 = __a1 * __b0; __p11 = __a1 * __b1;
+    __mid = __math_shr(__p00, 32) + (__p01 & __MATH_LOW32) + (__p10 & __MATH_LOW32);
+    : __p11 + __math_shr(__p01, 32) + __math_shr(__p10, 32) + __math_shr(__mid, 32);
+}
+
+// n' with n·n' ≡ -1 (mod 2^64), for odd n: Newton doubles the correct bits at each step
+__math_ninv(n = 1) {
+    __inv = n;                                                // right to 3 bits for odd n
+    5 { __inv = __inv * (2 - n * __inv); }                    // 6, 12, 24, 48, 96 bits
+    : -__inv;
+}
+
+// R mod n
+__math_rmod(n = 1) {
+    __r1 = (0x7FFFFFFFFFFFFFFF % n + 1) % n;                  // 2^63 mod n
+    : __math_addmod(__r1, __r1, n);
+}
+
+// REDC(a·b) = a·b/R mod n, for a and b in Montgomery form
+__math_montmul(a = 0, b = 0, n = 1, nl = 0) {
+    __lo = a * b;
+    __q = __lo * nl;
+    __t = __math_mulhi(a, b) + __math_mulhi(__q, n);
+    __lo != 0 { __t = __t + 1; }                              // the carry of lo + low(q·n), which is 0 mod 2^64
+    __math_ult(__t, n) == false { __t = __t - n; }
+    : __t;
+}
+
+// b^e mod n in Montgomery form (odd n > 1); one = R mod n, r2 = R² mod n
+__math_powmont(b = 0, e = 0, n = 1, nl = 0, one = 0, r2 = 0) {
+    __x = one;
+    __base = __math_montmul(b % n, r2, n, nl);
+    * e > 0 {
+        e & 1 == 1 { __x = __math_montmul(__x, __base, n, nl); }
+        __base = __math_montmul(__base, __base, n, nl);
+        e = e >> 1;
+    }
+    : __x;
+}
+
+powmod(b = 0, e = 0, n = 1) {
+    n == 1 { : 0; }
+    n & 1 == 1 && n >= 3037000500 {
+        __nl = __math_ninv(n);
+        __one = __math_rmod(n);
+        __x = __math_powmont(b, e, n, __nl, __one, __math_mulmod_slow(__one, __one, n));
+        : __math_montmul(__x, 1, n, __nl);                    // back out of Montgomery form
+    }
+    __x = 1;
+    b = b % n;
+    * e > 0 {
+        e & 1 == 1 { __x = mulmod(__x, b, n); }
+        b = mulmod(b, b, n);
+        e = e >> 1;
+    }
+    : __x;
+}
+
+// The first 12 prime bases make Miller-Rabin exact for every n < 3.3·10^24
+// (Sorenson and Webster, 2015), which covers every INT.
+__MATH_BASES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
+
+is_prime(n = 0) {
+    n < 2 { : false; }
+    __MATH_BASES : __mb { n == __mb { : true; } n % __mb == 0 { : false; } }
+    n < 1369 { : true; }                                      // no factor up to 37, and n < 37²
+    __d = n - 1;
+    __s = 0;
+    * __d & 1 == 0 { __d = __d >> 1; __s = __s + 1; }
+    __nl = __math_ninv(n);
+    __one = __math_rmod(n);
+    __r2 = __math_mulmod_slow(__one, __one, n);
+    __minus = n - __one;                                      // -1 in Montgomery form
+    __MATH_BASES : __mb2 {
+        __x = __math_powmont(__mb2, __d, n, __nl, __one, __r2);
+        __x != __one && __x != __minus {
+            __i = 1;
+            __found = false;
+            * __i < __s && __found == false {
+                __x = __math_montmul(__x, __x, n, __nl);
+                __x == __minus { __found = true; }
+                __i = __i + 1;
+            }
+            __found == false { : false; }
+        }
+    }
+    : true;
+}
