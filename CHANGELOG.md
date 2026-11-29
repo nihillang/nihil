@@ -6,6 +6,12 @@ before v2.0.
 
 ## Unreleased
 
+## v4.18.1
+
+The documents only: new examples in the specification and the tests (a BUDGET and its PRODUCTs, orders and
+sales), and plainer notes for past versions. No code changes; the packages are v4.18.0's but for the documents
+they carry.
+
 ## v4.18.0
 
 Records take 8 bytes less: their header is one word instead of two. `bench/workload` (1,000,000 sales, an M4) peaks
