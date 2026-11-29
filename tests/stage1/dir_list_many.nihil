@@ -1,0 +1,12 @@
+// path.list() many times over: each listing closes all it opened (on macOS the runtime reads a directory
+// through a DIR on a copy of its descriptor, and closing only that copy ran out of descriptors after
+// about 250 listings, when list() began to give nothing)
+i = 0;
+bad = 0;
+* i < 1500 {
+    n? = "tests/stage1".list();
+    ns = n || [""];
+    #ns < 10 { bad = bad + 1; }
+    i = i + 1;
+}
+>> "listings that came back short: " + $bad + "\n";
