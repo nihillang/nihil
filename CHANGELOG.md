@@ -6,6 +6,12 @@ before v2.0.
 
 ## Unreleased
 
+## v4.19.0
+
+A new library and a fix for macOS. `std:math.nihil` brings `sqrt` and `ln` on FLOAT, and `isqrt`, `mulmod`,
+`powmod` and `is_prime` on INT. On a Mac, `path.list()` gave an empty list after about 250 listings (each one left a
+file descriptor open), and the IDE then showed every project empty.
+
 - `std:math.nihil`, numbers the library did not have: `sqrt(x)` (correctly rounded) and `ln(x)` (within 2 ulp)
   on FLOAT, with nan, inf and 0 handled; and on INT `isqrt(n)`, `mulmod(a, b, n)`, `powmod(b, e, n)` and
   `is_prime(n)`, a deterministic Miller-Rabin with the first 12 prime bases, exact for every INT. `mulmod` and
