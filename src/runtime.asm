@@ -1882,7 +1882,7 @@ gc_init:
     mov [GC_HEAP_LIMIT], rax
     ; no MADV_HUGEPAGE for the heap: where the kernel's defrag is "madvise" (a common default), a
     ; machine short of free memory compacts it on the spot for every 2 MiB page asked for, and a
-    ; program spent seconds in the kernel (the planogram's generate: 14 to 68 s with it, 12 to 14 s
+    ; program spent seconds in the kernel (a real program: 14 to 68 s with it, 12 to 14 s
     ; without; its server started in 3 to 6 s with it, 1.5 s without). The kernel still gives huge
     ; pages where its setting is "always".
     mov rsi, rbx

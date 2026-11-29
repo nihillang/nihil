@@ -21,7 +21,7 @@ f? = ?noisy(0);
 >> "| "; >> f; >> "\n";                      // "start " was written before the error and stays
 h? = ?read("/no/such/file");
 >> h; >> " | " + ?! + "\n";
-k? = ?"planograma".slice(2, 6);              // a library call
+k? = ?"programa".slice(2, 6);              // a library call
 >> k; >> "\n";
 
 // in a loop the stack does not grow

@@ -21,13 +21,13 @@ where the CPU was (self):
    …
 
 the runtime's time, by the method that called it:
- 20.0%  1.13 s  SLOT.json
-  5.9%  0.33 s  PLANOGRAM.kanban
+ 20.0%  1.13 s  LINE.json
+  5.9%  0.33 s  REPORT.summary
    …
 
 in the method or in what it called (total):
  96.3%  5.43 s  main
- 67.0%  3.78 s  PLANOGRAM.page_json
+ 67.0%  3.78 s  REPORT.page_json
    …
 ```
 
@@ -35,7 +35,7 @@ in the method or in what it called (total):
   `__nihil_` (maps, JSON, FLOAT text). `rt_` and `gc_` routines are the runtime: allocation,
   the collector (`gc_`), joining texts (`rt_concat`) and similar work.
 - **the runtime's time, by the method that called it**: each sample spent in the runtime is
-  charged to the first method of the program on the stack. In this report, `SLOT.json` makes
+  charged to the first method of the program on the stack. In this report, `LINE.json` makes
   a fifth of the program's time go to allocating and collecting.
 - **total**: the samples in which the method was anywhere on the stack, counted once per
   sample. A method that calls itself counts once.
@@ -79,7 +79,7 @@ error. A program killed by a signal writes none.
 - **The collector's marking child** is made by `fork`, which does not inherit the timer, so it is
   not sampled. Programs started with `cmd.start` are not sampled either.
 
-The cost is under 1% (the planogram's `generate`: 5.86 → 5.91 s, the same output and memory).
+The cost is under 1% (a real program's run: 5.86 → 5.91 s, the same output and memory).
 
 ## Limits
 

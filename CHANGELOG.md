@@ -11,7 +11,7 @@ before v2.0.
 Records take 8 bytes less: their header is one word instead of two. `bench/workload` (1,000,000 sales, an M4) peaks
 at 140 MB instead of 156, in the same time and with the same files; on Linux x86-64, where a record of five INT
 fields is 48 bytes instead of 64, from 167 to 137 MB. A real program whose memory goes mostly to texts and maps (a
-planogram generator, about 800 MB on Linux) peaks the same, with the same output. No program changes.
+report generator, about 800 MB on Linux) peaks the same, with the same output. No program changes.
 
 - Records take 8 bytes less: a header of one word instead of two (no length word; SPEC §20.12). A record of five
   INT fields is 48 bytes instead of 64 on Linux x86-64 and 48 instead of 56 on ARM64. `bench/workload` (1,000,000
@@ -81,7 +81,7 @@ Tables are read and written several fields at once, maps and sorting take fewer 
 a multiplication, and on a Mac a program of more than 1 MiB of code is assembled. `bench/workload` (1,000,000 sales, an
 M4, the release packages one after the other) went from 175 to 139 ms: 0.9 times C (151 ms) and 0.5 times Go (263 ms);
 from v4.12, 286 ms, it is twice as fast. The same program's peak memory went from 149 to 157 MB. In a real program
-(a planogram generator of about 1 GB), the gain is 1 to 3%: its time goes elsewhere. The ARM64 backend is now checked
+(a report generator of about 1 GB), the gain is 1 to 3%: its time goes elsewhere. The ARM64 backend is now checked
 on every push and pull request (`macos/ci-native.sh`). The translator of the x86-64 code (`NIHIL_TRANSLATE=1`) stays
 until v4.16.
 
@@ -230,28 +230,28 @@ was reviewed by Codex before it was written, and no program that compiled before
 
 ## v4.10.0
 
-A profiler and faster FLOAT text, from measuring a real program (a planogram generator) on its Linux server;
+A profiler and faster FLOAT text, from measuring a real program (a report generator) on its Linux server;
 protected blocks, try/catch without a keyword; and a short reference for the IDE's coding agents.
 
 - `nihil profile PROGRAM.nihil [ARG…]`: runs the program as `nihil run` does, sampled every 10 ms of CPU time, then reports where the time went: by method and runtime routine, the runtime's time by the method that called it, and each method with what it called (docs/profiling.md). Behind it, the compiler's `-profile` option and a `SIGPROF` sampler in the runtime, which writes `nihil-profile.PID` at the exit; `tools/profile.nihil` reads it. Linux x86_64 for now. `make profilecheck` (CI) checks it
-  - *Why:* Measuring where a real program spent its time took gdb, a hand-made sampler and the assembler's listing (`perf` was blocked on the machine). The cost is under 1% (the planogram's `generate`: 5.86 → 5.91 s), so a program can be measured as it runs
+  - *Why:* Measuring where a real program spent its time took gdb, a hand-made sampler and the assembler's listing (`perf` was blocked on the machine). The cost is under 1% (a real program's run: 5.86 → 5.91 s), so a program can be measured as it runs
 - `?{ … } || { … }`: a protected block (SPEC §25.1), as `?f()` protects a call. A runtime error anywhere inside the block goes to the block after `||`, with `?!` holding its text; what the block changed before the error stays changed. `: value;` inside it leaves the protection too
   - *Why:* Protecting a few commands took a method written only to be called with `?`. The symbols are the ones the language already has: `?` for "protected" and `||` for "otherwise", so no program changes meaning (`{ … } : { … }` was considered, but `: {…}` already returns a MAP after a plain block)
 - FLOAT → text takes its fast way, with exact integers, for numbers with up to 17 decimals (it was up to 3) from about 10^-5 to 2^53: ratios, percentages and measures no longer go through the general algorithm and its big integers. The text is the same (`make floatcheck`: 501,117 cases against Python and against the general algorithm, now with 4 to 17 decimals among them)
-  - *Why:* A profile of a real program (a planogram generator writing JSON) showed 12% of its time in the general algorithm; it runs 8% faster (6.39 → 5.89 s), with the same output byte for byte
+  - *Why:* A profile of a real program (a report generator writing JSON) showed 12% of its time in the general algorithm; it runs 8% faster (6.39 → 5.89 s), with the same output byte for byte
 - `NIHIL-AGENTS.md`: a short reference for coding agents (about 1,800 tokens against the SPEC's 27,600): a table from C, Go and Python to Nihil, the ten traps a model trained on other languages falls into, the core syntax in two examples, and pointers to the SPEC's sections. The IDE puts it in its agents' instructions (Claude Code's system prompt, Codex's first message) and points to the SPEC only for details; without the file it gives the old instructions. It ships in `share/nihil`, and `tests/stage1/agents_reference_*` keep its examples and claims true
   - *Why:* The IDE told its agents to read the SPEC before writing code. Measured on the same repair tasks, a small model given the SPEC spent 2.6 times the tokens; the short reference as a file still cost it an extra turn, while the same text in the instructions halved its tokens against the SPEC, cut its reasoning below having no reference at all, and kept it to the protocol. Larger models were unaffected either way
 
 ## v4.9.1
 
-Three fixes in the runtime, found while researching threads for Nihil and measuring the planogram on its Linux server.
+Three fixes in the runtime, found while researching threads for Nihil and measuring a real program on its Linux server.
 
 - `@>>` writes its temporary as `path.nihil-tmp.PID` (this process's id) instead of `path.nihil-tmp`: two programs replacing the same file no longer write into one temporary. The longest path `@>>` accepts goes from 4080 to 4064 bytes
   - *Why:* With one shared name, one program renamed the other's half-written temporary, and the other then failed with "could not write: no such file or directory" (two programs writing one file 1,500 times each: one of them failed before, both finish now)
 - Writing to the standard output and errors, reading the standard input and reading a file try again when the kernel interrupts the call (`EINTR`), as the network and the table reads already did
   - *Why:* An interrupted write stopped silently and an interrupted read looked like the end of the input; a prerequisite for anything that delivers signals to the program
 - The heap no longer asks the kernel for huge pages (`MADV_HUGEPAGE`)
-  - *Why:* Where the kernel's defrag setting is `madvise`, a common default, a machine short of free memory compacted memory on the spot for each 2 MiB page: the planogram's `generate` took 14 to 68 s instead of 12 to 14 s, and its server started in 3 to 6 s instead of 1.5 s (2 CPUs, 2 GB free of 31 GB). Where the setting is `always`, the kernel still gives huge pages
+  - *Why:* Where the kernel's defrag setting is `madvise`, a common default, a machine short of free memory compacted memory on the spot for each 2 MiB page: a real program took 14 to 68 s instead of 12 to 14 s, and its server started in 3 to 6 s instead of 1.5 s (2 CPUs, 2 GB free of 31 GB). Where the setting is `always`, the kernel still gives huge pages
 
 ## v4.9.0
 
@@ -423,7 +423,7 @@ Eleven fixes in the prelude, found in a review by Codex, each confirmed by runni
 ## v4.0.0
 
 - protected calls `?f()` and `?!`; `x.to_json()`, `MODEL.from_json(text)`, `MODEL.from_json_items(text)`; `tools("prefix")` and `call_tool("prefix", name, arguments)`
-  - *Why:* The planogram's MCP server showed what a server in Nihil lacks (docs/v4.0-mcp.md): one bad request ended the whole server, every answer was JSON assembled by hand, and every tool was declared twice (its method and its schema). A runtime error can now be a missing value, any value can be written as JSON and read back into a record, and the tools come from the methods themselves
+  - *Why:* A real MCP server written in Nihil showed what a server in Nihil lacks (docs/v4.0-mcp.md): one bad request ended the whole server, every answer was JSON assembled by hand, and every tool was declared twice (its method and its schema). A runtime error can now be a missing value, any value can be written as JSON and read back into a record, and the tools come from the methods themselves
 
 ## v3.12.0
 
@@ -433,17 +433,17 @@ Eleven fixes in the prelude, found in a review by Codex, each confirmed by runni
 ## v3.11.0
 
 - the client side of the network: `host.connect(port)`, `url.http_get()`, `http_post`, `http_request`, `resp.http_status()`
-  - *Why:* A program can now ask other servers (an LLM served by Ollama, another planogram server) instead of only answering. The first use is an agent in Nihil that talks to a local model and calls the planogram's tools in the same process
+  - *Why:* A program can now ask other servers (an LLM served by Ollama, another MCP server) instead of only answering. The first use is an agent in Nihil that talks to a local model and calls an MCP server's tools in the same process
 
 ## v3.10.0
 
 - `req.http_header(name)`, `req.http_host_is_local()`; `respond` no longer sends `Access-Control-Allow-Origin: *`; the IDE checks the host and a secret token, refuses hidden folders as projects, control bytes in paths, and serves only `.nihil` files; a path with a zero byte inside is refused everywhere (`@`, `@?`, `@>>`, `read_at`, the directory functions, `cmd.start`); accepted connections have a read deadline of 15 s; the IDE's programs run in `build/runs`, at most 8 at a time
-  - *Why:* A security review found that any page open in the browser could use the IDE through the SSH tunnel (read keys, write and run a program) and read the planogram's data: the `*` let other sites read the answers, and nothing checked who was asking. A server for one machine now answers only to it and to its own page
+  - *Why:* A security review found that any page open in the browser could use the IDE through the SSH tunnel (read keys, write and run a program) and read a project's data: the `*` let other sites read the answers, and nothing checked who was asking. A server for one machine now answers only to it and to its own page
 
 ## v3.9.0
 
 - methods of a model: `MODEL.name(self = MODEL(), …) { … }`, called as `record.name(…)`
-  - *Why:* Programs organized around their data (a planogram, its shelves and items) read better when the operations live with the model. The `.` already called the library on a value; extending it to the program's own models needs no keyword and no runtime dispatch. Inheritance is left out: composition covers it and keeps the language small
+  - *Why:* Programs organized around their data (orders, their lines and products) read better when the operations live with the model. The `.` already called the library on a value; extending it to the program's own models needs no keyword and no runtime dispatch. Inheritance is left out: composition covers it and keeps the language small
 
 ## v3.8.0
 
