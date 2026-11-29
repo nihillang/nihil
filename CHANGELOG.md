@@ -8,9 +8,9 @@ before v2.0.
 
 ## v4.18.1
 
-The documents only: the examples of the specification and of the tests, and the notes of past versions, no longer
-use a private program's domain (a BUDGET and its PRODUCTs, orders and sales instead). No code changes; the
-packages are v4.18.0's but for the documents they carry.
+The documents only: new examples in the specification and the tests (a BUDGET and its PRODUCTs, orders and
+sales), and plainer notes for past versions. No code changes; the packages are v4.18.0's but for the documents
+they carry.
 
 ## v4.18.0
 
