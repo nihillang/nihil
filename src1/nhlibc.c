@@ -101,6 +101,25 @@ void *nh_mmap(void *p, size_t n, int prot, int flags, int fd, long off) {
     return (void *)ret(sys6(222, (long)p, (long)n, prot, f, fd, off));
 }
 
+// mprotect: the guard below the program's stack (src1/42_arm.nihil, native_start)
+int nh_mprotect(void *p, size_t n, int prot) EXPORT("_mprotect");
+int nh_mprotect(void *p, size_t n, int prot) { return (int)ret(sys6(226, (long)p, (long)n, prot, 0, 0, 0)); }
+
+// sigaction with macOS's struct (the handler; the mask, 4 bytes; the flags, 4 bytes) and numbers:
+// SIGBUS 10 → 7, SA_SIGINFO 0x40 → 4. Only the handler of a stack too deep uses it (native_start)
+__attribute__((naked)) static void nh_sigreturn(void) { __asm__ volatile("mov x8, #139\n\tsvc #0"); }
+int nh_sigaction(int sig, const long *act, long *old) EXPORT("_sigaction");
+int nh_sigaction(int sig, const long *act, long *old) {
+    (void)old;
+    long k[4];
+    int flags = ((const int *)act)[3];
+    k[0] = act[0];
+    k[1] = 0x04000000 | (flags & 0x40 ? 4 : 0);                             // SA_RESTORER
+    k[2] = (long)nh_sigreturn;
+    k[3] = 0;
+    return (int)ret(sys6(134, sig == 10 ? 7 : sig, (long)k, 0, 8, 0, 0));
+}
+
 // clock_gettime with macOS's clocks: 6 monotonic → 1, 12 the process's time → 2, 0 realtime
 int nh_clock_gettime(int clock, void *ts) EXPORT("_clock_gettime");
 int nh_clock_gettime(int clock, void *ts) {

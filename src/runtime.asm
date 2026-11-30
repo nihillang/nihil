@@ -1301,6 +1301,82 @@ prof_restorer:
     mov eax, 15                     ; sys_rt_sigreturn
     syscall
 
+; segv_arm (from gc_init: the first allocation): SIGSEGV and SIGBUS go to segv_signal, on a
+; stack of their own (64 KiB), since the one that ran out cannot hold the handler
+segv_arm:
+    mov esi, 65536
+    call gc_mmap
+    cmp rax, -4096
+    jae .finish                     ; no memory: the default stays
+    sub rsp, 32
+    mov [rsp], rax                  ; stack_t: ss_sp, ss_flags, ss_size
+    mov qword [rsp + 8], 0
+    mov qword [rsp + 16], 65536
+    mov rdi, rsp
+    xor esi, esi
+    mov eax, 131                    ; sys_sigaltstack
+    syscall
+    test rax, rax
+    jnz .unarmed
+    lea rax, [rel segv_signal]      ; sigaction: handler, flags, restorer, mask
+    mov [rsp], rax
+    mov rax, 0x0C000004             ; SA_ONSTACK | SA_RESTORER | SA_SIGINFO
+    mov [rsp + 8], rax
+    lea rax, [rel prof_restorer]
+    mov [rsp + 16], rax
+    mov qword [rsp + 24], 0
+    mov edi, 11                     ; SIGSEGV
+    mov rsi, rsp
+    xor edx, edx
+    mov r10d, 8
+    mov eax, 13                     ; sys_rt_sigaction
+    syscall
+    mov edi, 7                      ; SIGBUS
+    mov rsi, rsp
+    xor edx, edx
+    mov r10d, 8
+    mov eax, 13
+    syscall
+.unarmed:
+    add rsp, 32
+.finish:
+    ret
+
+; segv_signal: rdi = the signal, rsi = siginfo (si_addr at 16), rdx = ucontext (rsp at 40 + 8 × 15).
+; A fault within 64 KiB of the stack pointer is the stack running out (the kernel's guard below
+; it): a recursion too deep, which ends as a runtime error, with exit code 2 (what is still in the
+; output's buffer is lost). Any other fault gets the default back, and its instruction faults again
+segv_signal:
+    mov rax, [rsi + 16]
+    mov rcx, [rdx + 40 + 15 * 8]
+    lea r8, [rcx + 65536]
+    cmp rax, r8
+    jae .other
+    sub rcx, 65536
+    cmp rax, rcx
+    jb .other
+    mov edi, 2
+    lea rsi, [rel s_stack_overflow]
+    mov edx, 42
+    mov eax, 1                      ; sys_write
+    syscall
+    mov edi, 2
+    mov eax, 231                    ; sys_exit_group
+    syscall
+.other:
+    sub rsp, 32                     ; SIG_DFL
+    mov qword [rsp], 0
+    mov qword [rsp + 8], 0
+    mov qword [rsp + 16], 0
+    mov qword [rsp + 24], 0
+    mov rsi, rsp
+    xor edx, edx
+    mov r10d, 8
+    mov eax, 13                     ; sys_rt_sigaction (edi: the signal)
+    syscall
+    add rsp, 32
+    ret
+
 ; prof_signal: rdi = SIGPROF, rsi = siginfo, rdx = ucontext (its registers at 40 + 8 × REG_*:
 ; rbp 10, rsp 15, rip 16). Touches only what the kernel restores.
 prof_signal:
@@ -1863,6 +1939,7 @@ gc_init:
     push r10
     push r11
     push rbx
+    call segv_arm
     mov rbx, GC_RESERVE
 .reserve:
     lea rsi, [rbx + GC_PAGE]        ; one page more, to align the start
@@ -4116,6 +4193,7 @@ pow10_table:                        ; 10^0 … 10^22: every one exact as a doubl
     dq 1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11
     dq 1.0e12, 1.0e13, 1.0e14, 1.0e15, 1.0e16, 1.0e17, 1.0e18, 1.0e19, 1.0e20, 1.0e21, 1.0e22
 s_true:     db "true"
+s_stack_overflow: db "nihil: stack overflow: recursion too deep", 10
 s_absent:  db "_"
 s_false:    db "false"
 s_maps:       db "/proc/self/maps", 0

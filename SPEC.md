@@ -200,7 +200,9 @@ Unary operators:
   ARRAY reads and writes.
 - An **index out of bounds** ends the program with a runtime error (§8.3).
 - INT arithmetic wraps around at 64 bits (`9223372036854775807 + 1` is the
-  minimum).
+  minimum), silently: an overflow is not a runtime error, as in Go or Java (in C it is undefined).
+  A program that multiplies values it read (a quantity by a price) and could pass 2^63 checks the
+  range itself; a text that does not fit gives `_` from `.int()`, never a wrapped number.
 - `/` truncates toward zero and `%` takes the sign of the dividend, as in C
   (`-7 / 2 == -3`, `-7 % 2 == -1`). `MIN / -1` gives `MIN` and `MIN % -1` gives
   `0`.
@@ -416,6 +418,13 @@ first and write it once when you can.
   `index 5 out of bounds (size 3)`, `negative array size`, `array too large`,
   `out of memory`, `could not read 'x'`,
   `method 'f' ended without returning a value` and the input errors of `<<`.
+- A recursion too deep ends the same way, with `stack overflow: recursion too deep` and code 2,
+  but **without flushing** the output: the routine that writes the buffer needs the stack that ran
+  out, so what the program wrote and was still in the buffer is lost. The program's stack has a
+  guard below it that nothing may touch: on ARM64 a stack of 256 MiB above a guard of 16 MiB; on
+  x86_64 the system's stack (8 MiB by default, `ulimit -s`) and the kernel's guard, with the message
+  from the program's first allocation on (before it, the system's default ends the program with
+  SIGSEGV). The program never writes past its stack.
 
 ---
 
