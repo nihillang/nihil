@@ -6,6 +6,20 @@ before v2.0.
 
 ## Unreleased
 
+- `c.receive()` gives the whole request a deadline: 15 s, or `c.receive(ms)`. When it passes, the answer is `_`,
+  as for a client that closed, and the servers that close such a connection already go on to the next one.
+  `tests/stage1/http_deadline` sends a request one byte every 0.2 s and checks that the next client is answered
+  - *Why:* `accept` gives each read a deadline of 15 s, but a client that sent one byte every few seconds renewed
+    it at every read, and held a server that serves one request at a time for as long as it kept sending
+    (measured: a request after it got no answer in 45 s; now it is answered in 15 s). A server on the internet
+    should still be behind a proxy that receives each request whole (SPEC §23), since a client can open
+    connection after connection
+- A line break (`\r` or `\n`) in the type of `c.respond(…)`, or in the URL, method or type of `http_get`,
+  `http_post`, `http_request` and `http_open`, is refused: `respond` sends nothing and gives `false`, the client
+  calls give `_` without connecting
+  - *Why:* these go into the header lines as they are, so a type or URL that came from input could add headers
+    of its own (a `Set-Cookie`, or a second request on the same connection)
+
 ## v4.20.0
 
 A program can read its command line. `argv()` in `std:env.nihil` gives the arguments it was started with, so a

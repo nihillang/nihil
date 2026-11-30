@@ -1547,9 +1547,9 @@ port = srv || -1;
 |---|---|
 | `port.listen()`, `port.listen_all()` | `INT?`: the listening socket, or `_` if the port cannot be opened; `0.listen()` takes any free port |
 | `srv.accept()` | `INT?`: the next connection (waits until one arrives), or `_` if the port failed |
-| `c.receive()` | `STRING?`: the request, its headers and a body of `Content-Length` bytes; `_` if the client closed before sending anything |
+| `c.receive()`, `c.receive(ms)` | `STRING?`: the request, its headers and a body of `Content-Length` bytes; `_` if the client closed before sending anything, or if the whole request did not arrive within `ms` (15 000: 15 s) |
 | `c.send(text)` | `BOOL`: all of `text` was sent (`false`: the client went away, which is not the end of the program) |
-| `c.respond(status, type, body)` | `BOOL`: an HTTP/1.1 response with `Content-Type`, `Content-Length` and `Connection: close`, then closes; `false` if the client went away. No `Access-Control-Allow-Origin`: a page of another site must not read what a local server answers |
+| `c.respond(status, type, body)` | `BOOL`: an HTTP/1.1 response with `Content-Type`, `Content-Length` and `Connection: close`, then closes; `false` if the client went away, or if `type` has a line break (`\r` or `\n`: it would add headers of its own, and nothing is sent). No `Access-Control-Allow-Origin`: a page of another site must not read what a local server answers |
 | `c.close()` | closes the connection or the port |
 | `req.http_method()`, `req.http_path()` | `"GET"`; the path without the query, decoded (`"/plan/293"`) |
 | `req.http_param(name)` | `STRING?`: the value of `name` in the query, decoded, or `_` |
@@ -1574,7 +1574,7 @@ c? = "127.0.0.1".connect(8740);                               // a raw connectio
 | Call | Result |
 |---|---|
 | `host.connect(port)` | `INT?`: a connection to `host:port`, on which `send`, `receive` and `close` work; `_` if the host is unknown or does not answer. The host is an IPv4 address (`"10.0.0.5"`), `"localhost"` or a name in `/etc/hosts` (no DNS yet) |
-| `url.http_get()`, `url.http_post(type, body)`, `url.http_request(method, type, body)` | `STRING?`: the whole response (status line, headers, a blank line, the body: put back together when it came in chunks), or `_` if the URL is not `http://…` or the server does not answer. The request says `Connection: close`, and the answer is read until the server closes |
+| `url.http_get()`, `url.http_post(type, body)`, `url.http_request(method, type, body)` | `STRING?`: the whole response (status line, headers, a blank line, the body: put back together when it came in chunks), or `_` if the URL is not `http://…`, if the URL, method or type has a line break, or if the server does not answer. The request says `Connection: close`, and the answer is read until the server closes |
 | `resp.http_status()` | `INT?`: the status of a response (`"HTTP/1.1 404 Not Found"` → `404`) |
 | `url.http_open(method, type, body)` | `INT?`: sends the request (HTTP/1.0, so the body comes without chunks) and reads only the response's headers; the connection is left where the body starts |
 | `c.read()` | `STRING?`: the next piece the other side sent (what arrived, up to 64 KiB; it waits for one), or `_` when it closed |
@@ -1595,7 +1595,12 @@ no TLS: `https://…` gives `_` (a local proxy can add it). The runtime has one 
 
 `accept` gives every connection a read deadline of 15 s: one that opens and sends nothing
 (browsers open connections ahead of time) delays the next request at most that long, instead of
-holding a server that serves one request at a time. `receive` reads into a buffer that doubles.
+holding a server that serves one request at a time. That deadline is for each read: a client that
+sends a byte every few seconds would renew it forever, so `receive` also gives the whole request a
+deadline (15 s, or `c.receive(ms)`) and answers `_` when it passes. A server that serves one request
+at a time can still be kept busy by a client that opens connection after connection: on the
+internet, put it behind a proxy (nginx) that receives each request whole before passing it on.
+`receive` reads into a buffer that doubles.
 
 **A server for one machine.** `listen()` takes only connections from the machine itself, but
 the browser on it (or on another machine, through an SSH tunnel) reaches the port too, and so
