@@ -1944,7 +1944,7 @@ work(name = "", ms = 0) {
   them), and `send` after 15 s in which the other side takes nothing; a large `send` goes out in
   pieces as the other side reads, and its task waits between them. Closing a connection wakes a
   task waiting on it, as at the end (its `read` gives `_`), before its number can be given to
-  another connection.
+  another connection; a task waiting to `accept` on a port that is closed gets `_`.
 - Still waiting in place, holding every task: reading and writing files, `connect` (on the machine
   itself it is at once), `p.wait()` and `<<`. With workers (§24), each worker has its own tasks, and
   an `accept` that another worker answered first waits in place for the next connection.
@@ -1954,9 +1954,12 @@ waiting until a time, those waiting for a descriptor, the program at its end). B
 send or accept, a task waits for its descriptor; with no task ready the program waits in `poll`
 (Linux on ARM64: `ppoll`) for every descriptor waited for and the first time to come. When a task
 runs again it looks at its descriptor once more (`poll` with no wait) before the call: another task
-woken by the same descriptor may have taken what was there. A `send` makes the socket not blocking
-(`O_NONBLOCK`; macOS ignores `MSG_DONTWAIT` for a large send) until it ends. A new task frees the
-stacks of those that ended before its method starts. The runtime makes a task's stack, copies the
+woken by the same descriptor may have taken what was there. A `send` goes out in pieces of 2 KiB
+with `MSG_DONTWAIT`, each when the socket takes it (`POLLOUT` promises that much free,
+`SO_SNDLOWAT`; macOS may wait in a larger send even with `MSG_DONTWAIT`); its 15 s start again when
+a piece goes out. Closing a descriptor cancels the tasks waiting for it, and those woken by it that
+have not run yet: they do not touch the number again (`respond` does not close it a second time).
+A new task frees the stacks of those that ended before its method starts. The runtime makes a task's stack, copies the
 arguments to it, and switches (`rt_syscall` with `n` 1058 … 1060): on x86-64 the stack (`rsp`) and
 `rbx`, `rbp`, `r12`–`r15`; on ARM64 two stacks (the program's, `x28`, and the one C calls use,
 `sp`), `x19`–`x30`, `Lbase_sp` and `Lstack_top`. The collector also scans the stack and the

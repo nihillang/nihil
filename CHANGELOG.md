@@ -27,6 +27,11 @@ before v2.0.
   on it could give that wait to a new connection with the same number (`tasks_close_wait`; closing wakes it); and
   a chain of tasks that each make the next one never freed their stacks (`tasks_chain`; a new task frees them).
   A new task's C stack leaves 256 bytes above it: a variadic C call (`fcntl`) read past its top
+- A second review: `send` goes out in pieces of 2 KiB with `MSG_DONTWAIT` (no `O_NONBLOCK` turned on and off:
+  two sends on one socket, or a socket shared by workers, could leave it in the other mode), with one deadline
+  that starts again only when a piece goes out; closing a descriptor also cancels the tasks it woke that have not
+  run yet, and they do not touch the number again (`respond` does not close it twice); an `accept` whose port was
+  closed gives `_` (`tests/stage1/tasks_close_ready`: it accepted on a new port with the same number)
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
