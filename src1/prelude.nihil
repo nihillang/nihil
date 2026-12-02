@@ -3692,3 +3692,59 @@ __nihil_i_wait(p = 0) {
 __nihil_i_kill(p = 0) {
     : __nihil_syscall([62, p / 65536, 9]) == 0;
 }
+
+// ---- workers (SPEC §24): the same program in n processes ---------------------------------
+// n.workers() → INT: from here on the program runs in n processes, forked from this one (what it
+// has loaded is theirs too, and a port it opened is shared: each accept goes to one of them). In
+// each it gives its number, 1 … n. This process stays behind and does not return: it starts again
+// a worker that ends with an error or a signal (not before it has lived 1 s), and ends with 0 when
+// every worker has ended with 0. n <= 0 gives 0 and starts nothing.
+// It waits for each worker by its pid, never for "any child": a collection's marking child
+// (a fork of the collector) is waited for by the collector itself.
+__nihil_i_workers(n = 0) {
+    n <= 0 { : 0; }
+    __me = __nihil_syscall([39]);                                         // getpid
+    __pids = [-1 ; n + 1];                                                // > 0 runs, 0 ended well, -1 to start
+    __age = [10 ; n + 1];                                                 // tenths of a second since it started
+    __st = __nihil_bytes(8);
+    * true {
+        __left = 0;
+        __k = 1;
+        * __k <= n {
+            __p = __pids[__k];
+            __p > 0 {
+                __r = __nihil_syscall([61, __p, __nihil_addr(__st), 1, 0]);   // wait4(pid, WNOHANG)
+                __r == __p {
+                    __nihil_exit_code(__nihil_u32_at(__st, 0)) == 0 { __pids[__k] = 0; } || { __pids[__k] = -1; }
+                }
+                || __r < 0 && __r != -4 { __pids[__k] = -1; }                 // lost (ECHILD): start it again
+            }
+            __pids[__k] == -1 && __age[__k] >= 10 {
+                ... 0;                                                    // the output so far goes out first
+                __c = __nihil_syscall([1057]);                            // fork (the runtime's: no collection shared)
+                __c == 0 { __nihil_worker_begin(__me); : __k; }
+                __c > 0 { __pids[__k] = __c; }
+                || { !>> "nihil: could not start worker " + $__k + " (fork failed); again in 1 s\n"; }
+                __age[__k] = 0;
+            }
+            __age[__k] = __age[__k] + 1;
+            __pids[__k] != 0 { __left = __left + 1; }
+            __k = __k + 1;
+        }
+        __left == 0 { :: 0; }
+        ... 100;
+    }
+    : 0;
+}
+
+// in a new worker: it ends with the process that started it (Linux: PR_SET_PDEATHSIG, SIGTERM;
+// macOS has no such call, and a worker outlives a parent killed alone)
+__nihil_worker_begin(parent = 0) {
+    __nihil_klock_fd >= 0 { __nihil_syscall([3, __nihil_klock_fd]); }   // flock holds per open file, and the fork
+    __nihil_klock_fd = -1;                                                // shares it: a worker opens its own lock
+    __nihil_klock_of = "";
+    __nihil_klock_held = false;
+    __nihil_syscall([157, 1, 15, 0, 0, 0]) == 0 && __nihil_syscall([110]) != parent {
+        :: 1;                                                             // the parent ended before the call
+    }
+}

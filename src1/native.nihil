@@ -909,8 +909,34 @@ __nihil_rt_arg(x = 0, i = 0) {
 }
 
 __nihil_rt_syscall(x = 0) {
+    __nihil_rt_arg(x, 0) == 1057 { : __nihil_rt_fork(); }
     : __nihil_rt_sys(__nihil_rt_arg(x, 0), __nihil_rt_arg(x, 1), __nihil_rt_arg(x, 2), __nihil_rt_arg(x, 3),
                      __nihil_rt_arg(x, 4), __nihil_rt_arg(x, 5), __nihil_rt_arg(x, 6));
+}
+
+// the program's own fork (__nihil_syscall([1057]): n.workers(), SPEC §24) → its pid, 0 in the child.
+// A marking child of the collector is waited for first (it is this process's, not the new one's),
+// and the new process gets maps of its own: `used` and `marked` are shared mappings (for the
+// marking child), and two heaps that go their own ways must not mark in the same map.
+__nihil_rt_fork() {
+    __nihil_rt_flush();
+    __nihil_gc_child != 0 { __nihil_gc_wait_at = 0; __nihil_gc_poll_child(); }   // waits for it
+    __pid = __nihil_rt_sys(57);
+    __pid == 0 {
+        __nihil_gc_used = __nihil_gc_map_copy(__nihil_gc_used);
+        __nihil_gc_marked = __nihil_gc_map_copy(__nihil_gc_marked);
+    }
+    : __pid;
+}
+
+// a new map with what m has (its header and the pages so far), and m let go of here
+__nihil_gc_map_copy(m = 0) {
+    __n = __nihil_gc_map_new();
+    __h = __nihil_gc_high;
+    __nihil_gc_marked_high > __h { __h = __nihil_gc_marked_high; }
+    __nihil_c("memcpy", __n, m, 4096 + ((__h << 16) >> 5));
+    __nihil_rt_sys(11, m, 4096 + (1 << 31));                              // munmap
+    : __n;
 }
 
 // ---- texts made from arrays, files, the network, the input ----
@@ -1148,8 +1174,8 @@ __nihil_rt_read_at(path = 0, offset = 0, want = 0) {
 }
 
 __nihil_rt_sleep(ms = 0) {
+    __nihil_rt_flush();                    // the output so far goes out first, also for 0 (before a fork)
     ms <= 0 { : 0; }
-    __nihil_rt_flush();
     __ts = __nihil_c("calloc", 1, 16);
     __nihil_poke8(__ts, ms / 1000);
     __nihil_poke8(__ts + 8, (ms % 1000) * 1000000);

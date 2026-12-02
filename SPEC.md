@@ -369,7 +369,7 @@ rows : r, i { r.qty > 0 { : i; } }            // an early return leaves the loop
 | `<<< x;` | Reads **one raw byte** into the INT `x`; gives `-1` at the end of input. |
 | `!>> expr;` | Like `>>`, but to **standard error**. It flushes standard output first, to keep the order on a terminal. |
 | `:: expr;` / `::;` | **Ends the program from anywhere**, including from inside methods, with exit code `expr` (an INT) or 0. Output is flushed first. |
-| `... expr;` | **Waits** `expr` milliseconds (an INT; `<= 0` does not wait). Output is flushed first, so what was written shows up before the pause. Uses `nanosleep` and resumes after a signal (stage 1). |
+| `... expr;` | **Waits** `expr` milliseconds (an INT; `<= 0` does not wait). Output is flushed first, also for `<= 0`, so what was written shows up before the pause. Uses `nanosleep` and resumes after a signal (stage 1). |
 | `@>> path, text;` | **Writes a file**: creates it or replaces its contents with the STRING `text` (stage 1). Atomic: the text goes to `path.nihil-tmp.PID` (`PID` = this process's id, so two programs replacing the same file never share a temporary), which is synced to disk (`fsync`) and renamed over `path`, so a crash leaves the old file or the new one, never a mix. A new file gets mode `0644` (minus the umask); a replaced file gets those permissions too. |
 | `@+>> path, text;` | **Appends** `text` to the file, creating it if needed, and syncs it to disk before going on (stage 1). |
 | `@[i]>> path, r;` | **Changes record `i`** of a table file in place, writing only that line (§20.4, stage 1). |
@@ -1644,17 +1644,49 @@ sorter.close_input();
 | `p.done()` | `INT?`: the exit code if it has finished (given once), `_` while it runs |
 | `p.wait()` | `INT`: waits for it to finish; its exit code (`-1` if it was already seen) |
 | `p.kill()` | `BOOL`: the process was told to stop at once |
+| `n.workers()` | `INT`: from here on the program runs in `n` processes; in each one, its number (`1 … n`). The process that called it does not return (below). `n <= 0` gives `0` and starts nothing |
 
 An exit code is the program's own, or `128 +` the signal that ended it (`137`
 for `kill`). The process's input is a pipe; a child that closes it does not stop
 this program. Nothing else leaks into the child: every other file it would
 inherit is closed first.
 
+**Workers.** `n.workers()` runs the rest of the program in `n` processes made with `fork`: what was
+loaded before the call is theirs too (the pages are shared until one of them writes), and so is a
+port opened before it, where each connection is accepted by one of them. A server that answers one
+connection at a time then answers `n` at once, on as many cores:
+
+```text
+srv? = 8740.listen();
+port = srv || -1;
+load_tables();                                   // once, before: every worker has them
+w = 4.workers();                                 // 1 … 4, each in its own process
+* true {
+    c? = port.accept();
+    …
+}
+```
+
+- Each worker has its own heap from then on: a global changed in one is not changed in the others,
+  so what they must share goes through files (a table written by key takes a lock, §20.5) or the network.
+- The process that called `workers()` stays behind and does not return: it starts again a worker
+  that ends with an exit code other than 0 or by a signal, with the same number (not before 1 s
+  after it last started), and ends with `0` once every worker has ended with `0`. It waits for each
+  worker by its pid, every 100 ms. A fork that fails is said on stderr and tried again a second later.
+- On Linux a worker ends (`SIGTERM`) when that process ends, even when only it was killed. macOS has
+  no such call: there a worker outlives a parent killed alone (Ctrl-C reaches them all).
+- What was written before the call goes out once, before the fork. Afterwards the workers write
+  to the same output, and their lines can interleave.
+- A collection under way is ended before each fork (its marking child waited for), and the new
+  process gets the collector's maps for itself: two heaps that go their own ways never mark in the
+  same map.
+
 **Implementation.** The runtime has one routine, `rt_syscall` (the kernel call
 with up to six arguments, for the prelude only); `openat`, `getdents64`,
 `newfstatat`, `mkdir`, `unlinkat`, `pread64`, `pipe2`, `fork`, `dup2`,
 `chdir`, `close_range`, `execve`, `wait4` and `kill` are prelude code on top of
-it. The IDE server (`ide/server.nihil`) is written with them and §23.
+it; so are `getppid` and `prctl` for workers, whose fork is the runtime's (`rt_syscall` with
+`n = 1057`), because it ends a collection under way first. The IDE server (`ide/server.nihil`) is written with them and §23.
 
 ## 25. Protected calls (v4.0)
 

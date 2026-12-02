@@ -923,6 +923,8 @@ json_skip_string:
 ; rt_syscall: rax = ARRAY of INT [n, a1 … a6] → rax = what the kernel gave (-errno on an
 ; error). For the prelude only (directories and processes are coming). Missing arguments are 0.
 rt_syscall:
+    cmp qword [rax], 1057           ; the program's own fork (n.workers(), SPEC §24)
+    je rt_fork
     push rbx
     mov rbx, rax
     mov rcx, [rbx - 8]              ; how many: n and up to six arguments
@@ -954,6 +956,25 @@ rt_syscall:
     mov rax, [rbx]
     syscall
     pop rbx
+    ret
+
+; rt_fork (rt_syscall with n = 1057): a fork of the program → rax = its pid, 0 in the child. A
+; collection under way is ended first (its marking child waited for, its sweep done): the new process
+; then shares no map with this one, and has no marking child that is not its own.
+rt_fork:
+.again:
+    cmp qword [GC_CHILD], 0
+    jne .settle
+    cmp qword [GC_SWEEPING], 0
+    je .fork
+.settle:
+    mov rax, [GC_ALLOCATED]
+    mov [GC_THRESHOLD], rax         ; as when no page is left: gc_collect ends what is under way
+    call gc_collect
+    jmp .again
+.fork:
+    mov eax, 57                     ; sys_fork
+    syscall
     ret
 
 ; rt_array_concat: rax = a, rcx = b (ARRAYs of one type) → a new ARRAY with
@@ -3544,11 +3565,11 @@ rt_error_absent:
 ; rt_sleep: rax = milliseconds (≤ 0: returns at once). Flushes the output first,
 ; so what was written shows up before the wait. Restarts after a signal.
 rt_sleep:
-    test rax, rax
-    jle .done
-    push rax
+    push rax                        ; the output so far goes out first, also for 0 (before a fork)
     call rt_flush
     pop rax
+    test rax, rax
+    jle .done
     sub rsp, 16                     ; struct timespec { seconds, nanoseconds }
     xor edx, edx
     mov ecx, 1000
