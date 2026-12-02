@@ -1,0 +1,36 @@
+// tasks and a large answer (SPEC §29): a client that does not read holds only the task sending to it;
+// another client is answered meanwhile, and the large answer arrives whole once it reads
+PORT = 47331;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+BIG = "x".repeat(8 << 20);                       // 8 MiB: more than a socket takes at once
+
+answer(c = 0) {
+    r? = c.receive();
+    path = (r || "").http_path();
+    body = "small";
+    path == "/big" { body = BIG; }
+    c.respond(200, "text/plain", body);
+}
+
+serve(n = 0) {
+    i = 0;
+    * i < n { c? = port.accept(); & answer(c || -1); i = i + 1; }
+}
+
+get(path = "", wait_first = 0) {
+    c? = "127.0.0.1".connect(PORT);
+    conn = c || -1;
+    conn.send("GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    ... wait_first;                              // does not read yet
+    whole = "";
+    piece? = conn.read();
+    * piece != _ { whole = whole + (piece || ""); piece = conn.read(); }
+    conn.close();
+    >> path + ": " + $#whole.http_body() + " bytes\n";
+}
+
+& serve(2);
+& get("/big", 500);
+& get("/small", 100);

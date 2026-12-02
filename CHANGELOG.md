@@ -20,6 +20,13 @@ before v2.0.
   sends half its request and waits does not hold a fast one (it hung for good before)
   - *Why:* a server that answers each connection in a task: 200 requests that each wait 100 ms, 50 at a time,
     took 0.55 s (20 s answered one at a time)
+- Four faults a review found, each with a test that failed before: a large `send` to a client that does not read
+  held every task (`tasks_send_big`; it now sends in pieces, with the socket not blocking, and macOS needed that
+  because it ignores `MSG_DONTWAIT` there); two tasks woken by one descriptor, the second one's `accept` or read
+  waited in place (`tasks_accept_two`; it looks again before the call); a connection closed while a task waited
+  on it could give that wait to a new connection with the same number (`tasks_close_wait`; closing wakes it); and
+  a chain of tasks that each make the next one never freed their stacks (`tasks_chain`; a new task frees them).
+  A new task's C stack leaves 256 bytes above it: a variadic C call (`fcntl`) read past its top
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.

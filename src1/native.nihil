@@ -972,7 +972,8 @@ __nihil_rt_task_new(at = 0, n = 0, entry = 0) {
     __b == -1 { __nihil_gc_oom(); }
     __nihil_rt_sys(10, __b, 16384, 0);                                     // mprotect: the guards
     __nihil_rt_sys(10, __b + 16384 + (1 << 20), 16384, 0);
-    __sp = __b + 16384 + (1 << 20);
+    __sp = __b + 16384 + (1 << 20) - 256;                                 // room above it: a C call may read its
+                                                                            // caller's area (a variadic's arguments)
     __top = __b + __nihil_tk_len - 64;                                      // 64 bytes left above, as the program's
     __x28 = __top - ((n + 7) & -8);
     __nihil_c("memcpy", __x28, at, n);                                      // the arguments
