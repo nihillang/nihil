@@ -24,7 +24,8 @@ w = 3.workers();
 ?write(w);                                       // an error is said, not started again forever
 #?! > 0 { >> "worker " + $w + ": " + ?! + "\n"; }
 w == 3 {
-    ... 1500;                                    // the others are done by then
+    tries = 0;                                   // until the others are done (at most 20 s)
+    * tries < 200 && #(P @ F) < 181 { ... 100; tries = tries + 1; }
     ?check();
     #?! > 0 { >> "check: " + ?! + "\n"; }
 }
