@@ -870,6 +870,8 @@ primary_array() {
 // default), calls and removes the arguments. Returns the return type.
 call_method(k = 0, pre = 0) {
     pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
+    spawning = spawn_next;                  // & name(…): a task (60_commands.nihil, spawn_call)
+    spawn_next = false;
     // a dispatch table from model_method_call, taken now: the arguments may hold calls of their own
     dn = disp_n;
     disp_n = 0;
@@ -961,12 +963,15 @@ call_method(k = 0, pre = 0) {
     }
     next_token();                        // consome ")"
     note_call(k);
-    dn == 0 {
+    spawning {
+        dn > 0 { error("'&' starts a method by its own name, not a model's method"); }
+        spawn_call(k, base, np);
+    } || dn == 0 {
         op_call_method(k);                 // call method (patched at the end of the pass)
     } || {
         emit_dispatch(k, base, np, dn, dm, dt);
     }
-    np > 0 {
+    np > 0 && !spawning {
         total = 0;
         j = 0;
         np { total = total + size_param(base + j); j = j + 1; }

@@ -1895,6 +1895,47 @@ room past the count stays zeroed, so the collector keeps nothing alive there.
 reads the count in place, and `xs : x { }` reads the items' address again on
 every turn, so the list can grow inside the loop.
 
+## 29. Tasks (v4.21)
+
+> v4.21: `tests/stage1/tasks*.nihil` define the behaviour.
+
+`& name(…);` starts a task: `name(…)` runs alongside the rest of the program, on a stack of its
+own. Tasks take turns in one process: one runs until it waits, and then the next one that is
+ready runs. In this version a task waits with `... ms`, so `... 0` lets the others run first.
+
+```text
+work(name = "", ms = 0) {
+    i = 0;
+    * i < 3 { >> name + " " + $i + "\n"; ... ms; i = i + 1; }
+}
+& work("a", 30);
+& work("b", 50);
+>> "main\n";                           // main, a 0, b 0, a 1, b 1, a 2, b 2
+```
+
+- `&` goes before a call of a method by its name, with its arguments, as a command of its own
+  (`& v.m()` and a model's method are not taken yet). The arguments are worked out when the task is
+  made; what the method returns is dropped.
+- The program is task 0. Its end (the last command, not `:: n`) waits until every task has
+  ended. `:: n` ends the program at once, tasks and all.
+- The globals are the same for every task, and a task changes them between two waits without any
+  other task in the middle: there is one thread.
+- Each task has its own protected calls (§25): a runtime error in one goes to its own `?f()`, even
+  while another waits inside one. One not caught ends the program, as without tasks.
+- A task's stack has 8 MiB (the pages come when touched), with a guard page below it; at most
+  65,536 tasks at once. When a task ends its stack goes back to the system.
+- Reading files and the network still waits in place, holding every task; the network that lets
+  the others run is the next step.
+- With workers (§24), each worker has its own tasks.
+
+**Implementation.** The scheduler is prelude code (`__nihil_task_*`: the tasks ready, those
+waiting until a time, the program at its end). The runtime makes a task's stack, copies the
+arguments to it, and switches (`rt_syscall` with `n` 1058 … 1060): on x86-64 the stack (`rsp`) and
+`rbx`, `rbp`, `r12`–`r15`; on ARM64 two stacks (the program's, `x28`, and the one C calls use,
+`sp`), `x19`–`x30`, `Lbase_sp` and `Lstack_top`. The collector also scans the stack and the
+registers of every task waiting. `& f(x);` compiles to the arguments pushed, a call that makes the
+task, and a jump over where the task starts: `call f`, then the task's end.
+
 ## Appendix A — What changed since v1.0, and why
 
 | Change | Reason |

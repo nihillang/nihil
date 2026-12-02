@@ -1,0 +1,8 @@
+// tasks (SPEC §29): & name(…) runs a method alongside the program; ... ms lets the others run
+work(name = "", n = 0, ms = 0) {
+    i = 0;
+    * i < n { >> name + " " + $i + "\n"; ... ms; i = i + 1; }
+}
+& work("a", 3, 30);
+& work("b", 3, 50);
+>> "main\n";

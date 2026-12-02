@@ -1,0 +1,13 @@
+// tasks and protected calls (SPEC §29, §25): each task has its own; an error in one, raised while
+// another waits inside a protected call, goes to its own protection
+risky(name = "", ms = 0) {
+    ... ms;
+    ?! = "error in " + name;
+    : 0;
+}
+run(name = "", ms = 0) {
+    r? = ?risky(name, ms);
+    >> name + ": " + ?! + " " + $(r == _) + "\n";
+}
+& run("a", 40);
+& run("b", 10);

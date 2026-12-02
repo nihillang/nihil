@@ -6,6 +6,15 @@ before v2.0.
 
 ## Unreleased
 
+- Tasks (SPEC §29): `& name(…);` runs a method alongside the program, on a stack of its own; `... ms` lets the
+  others run while it waits, and the program's end waits for them. The scheduler is prelude code; the runtime
+  makes the stacks and switches (x86-64: one stack; ARM64: two, `x28` and `sp`), and the collector scans the
+  stack and registers of every task waiting. Each task has its own protected calls. `tests/stage1/tasks`,
+  `tasks_gc` (a value only on a waiting task's stack, while the others collect: it crashed without the scan),
+  `tasks_protect` and `tasks_many`
+  - *Why:* the first step to a server that answers many connections in one process: the next one is the network
+    letting the other tasks run while a connection waits
+
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
 
