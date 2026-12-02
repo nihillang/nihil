@@ -2990,6 +2990,7 @@ __nihil_i_listen_all(port = 0) {
 
 // srv.accept() → INT?: the next connection (waits for it), or _ if the port failed
 __nihil_i_accept(fd = 0) {
+    __nihil_net_wait(fd, 1, -1);                    // (tasks: the others run until one comes)
     __c = __nihil_accept(fd);
     __c < 0 { : _; }
     : __c;
@@ -3057,7 +3058,7 @@ __nihil_read_all(fd = 0) {
     __buf = __nihil_bytes(65536);
     __n = 0;
     * true {
-        __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+        __s = __nihil_net_read(fd, 65536, -1);
         #__s == 0 { : __nihil_sub(__buf, 0, __n); }
         __n + #__s > #__buf {
             __more = __nihil_bytes(#__buf * 2 + #__s);
@@ -3115,7 +3116,7 @@ __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
     __req = method + " " + __path + " HTTP/1.1\r\nHost: " + __hostport + "\r\nUser-Agent: nihil\r\nAccept: */*\r\nConnection: close\r\n";
     #content_type > 0 { __req = __req + "Content-Type: " + content_type + "\r\n"; }
     #body > 0 || method == "POST" || method == "PUT" { __req = __req + "Content-Length: " + $#body + "\r\n"; }
-    __nihil_fd_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
+    __nihil_net_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
     __r = __nihil_read_all(__fd);
     __nihil_fd_close(__fd);
     #__r == 0 { : _; }
@@ -3131,7 +3132,7 @@ __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
 // c.read() → STRING?: the next piece the other side sent (as much as arrived, up to 64 KiB;
 // it waits for one), or _ when the other side closed. For answers that come little by little.
 __nihil_i_read(fd = 0) {
-    __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+    __s = __nihil_net_read(fd, 65536, -1);
     #__s == 0 { : _; }
     : __s;
 }
@@ -3162,12 +3163,12 @@ __nihil_s_http_open(url = "", method = "GET", content_type = "", body = "") {
     __req = method + " " + __path + " HTTP/1.0\r\nHost: " + __hostport + "\r\nUser-Agent: nihil\r\nAccept: */*\r\n";
     #content_type > 0 { __req = __req + "Content-Type: " + content_type + "\r\n"; }
     #body > 0 || method == "POST" || method == "PUT" { __req = __req + "Content-Length: " + $#body + "\r\n"; }
-    __nihil_fd_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
+    __nihil_net_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
     // the headers, one byte at a time: nothing of the body is read here
     __seen = 0;                                      // how much of "\r\n\r\n" was just seen
     __n = 0;
     * __seen < 4 {
-        __b = __nihil_str_at(__nihil_fd_read(__fd, 1));
+        __b = __nihil_net_read(__fd, 1, -1);
         #__b == 0 { __nihil_fd_close(__fd); : _; }
         __n = __n + 1;
         __n > 65536 { __nihil_fd_close(__fd); : _; }
@@ -3195,7 +3196,7 @@ __nihil_s_http_status(s = "") {
 
 // c.send(text) → BOOL: all of text was sent (false: the client went away)
 __nihil_i_send(fd = 0, t = "") {
-    : __nihil_fd_send(fd, t) == 0;
+    : __nihil_net_send(fd, t) == 0;
 }
 
 // the Content-Length of the headers h (0 without one)
@@ -3216,7 +3217,7 @@ __nihil_i_receive(fd = 0) {
     __end = -1;                                      // where the body starts, once known
     __want = 0;                                      // the request's whole length, once known
     * true {
-        __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+        __s = __nihil_net_read(fd, 65536, 15000);          // (tasks: at most 15 s, as accept's deadline)
         #__s == 0 {
             __n == 0 { : _; }
             : __nihil_sub(__buf, 0, __n);
@@ -3258,7 +3259,7 @@ __nihil_http_reason(status = 0) {
 // false if the client went away. No Access-Control-Allow-Origin: a page of another site must
 // not read what a local server answers (the browser reaches it through an SSH tunnel too)
 __nihil_i_respond(fd = 0, status = 200, content_type = "", body = "") {
-    __ok = __nihil_fd_send(fd, "HTTP/1.1 " + $status + " " + __nihil_http_reason(status) + "\r\nContent-Type: " + content_type
+    __ok = __nihil_net_send(fd, "HTTP/1.1 " + $status + " " + __nihil_http_reason(status) + "\r\nContent-Type: " + content_type
         + "\r\nContent-Length: " + $#body + "\r\nConnection: close\r\n\r\n" + body) == 0;
     __nihil_fd_close(fd);
     : __ok;
@@ -3750,13 +3751,19 @@ __nihil_worker_begin(parent = 0) {
 }
 
 // ---- tasks (SPEC §29): & name(…) --------------------------------------------------------------
-// A task runs until it waits (... ms); then the next one that is ready runs, in turn. Task 0 is the
-// program. By number (the runtime's, which makes the stacks and switches, rt_syscall 1058 … 1060):
-// __nihil_tk_state 0 none, 1 ready, 2 waiting until __nihil_tk_until (ms, monotonic), 3 ended, 4 the
-// program at its end, waiting for the others. A task that ended has its stack freed by the next
-// one that runs again (not on the stack being let go of).
+// A task runs until it waits (... ms, or the network: accept, receive, read, send); then the next
+// one that is ready runs. Task 0 is the program. By number (the runtime's, which makes the stacks and
+// switches, rt_syscall 1058 … 1060): __nihil_tk_state 0 none, 1 ready, 2 waiting until
+// __nihil_tk_until (ms, monotonic), 3 ended, 4 the program at its end, waiting for the others, 5
+// waiting for the descriptor __nihil_tk_fd to be ready for __nihil_tk_ev (poll's POLLIN 1, POLLOUT 4),
+// until __nihil_tk_until (-1: no limit); __nihil_tk_got is then 1 (ready) or 0 (the time came first).
+// With no task ready the program waits in poll, for the descriptors and the first time to come. A
+// task that ended has its stack freed by the next one that runs again (not on the stack let go of).
 __nihil_tk_state = [0 ; 1];
 __nihil_tk_until = [0 ; 1];
+__nihil_tk_fd = [0 ; 1];
+__nihil_tk_ev = [0 ; 1];
+__nihil_tk_got = [0 ; 1];
 __nihil_tk_me = 0;
 __nihil_tk_alive = 0;                     // tasks made and not ended, besides the program
 __nihil_tk_done = [0 ; 1];                // ended, stacks still to free
@@ -3769,17 +3776,24 @@ __nihil_now_ms() {
     : __nihil_peek(__a) * 1000 + __nihil_peek(__a + 8) / 1000000;
 }
 
+// a new array of n INTs with a's at the start
+__nihil_tk_grown(a = [0], n = 0) {
+    __b = [0 ; n];
+    __j = 0;
+    * __j < #a { __b[__j] = a[__j]; __j = __j + 1; }
+    : __b;
+}
+
 // & name(…): the arguments (n bytes at at), copied to a new stack; the task starts at entry
 __nihil_task_spawn(at = 0, n = 0, entry = 0) {
     __i = __nihil_syscall([1058, at, n, entry]);
     __i >= #__nihil_tk_state {
         __c = 2 * (__i + 1);
-        __s = [0 ; __c];
-        __u = [0 ; __c];
-        __j = 0;
-        * __j < #__nihil_tk_state { __s[__j] = __nihil_tk_state[__j]; __u[__j] = __nihil_tk_until[__j]; __j = __j + 1; }
-        __nihil_tk_state = __s;
-        __nihil_tk_until = __u;
+        __nihil_tk_state = __nihil_tk_grown(__nihil_tk_state, __c);
+        __nihil_tk_until = __nihil_tk_grown(__nihil_tk_until, __c);
+        __nihil_tk_fd = __nihil_tk_grown(__nihil_tk_fd, __c);
+        __nihil_tk_ev = __nihil_tk_grown(__nihil_tk_ev, __c);
+        __nihil_tk_got = __nihil_tk_grown(__nihil_tk_got, __c);
     }
     __nihil_tk_state[0] == 0 { __nihil_tk_state[0] = 1; }                // the program, the first time
     __nihil_tk_state[__i] = 1;
@@ -3791,12 +3805,7 @@ __nihil_task_end() {
     __nihil_tk_state[__nihil_tk_me] = 3;
     __nihil_tk_alive = __nihil_tk_alive - 1;
     __nihil_tk_alive == 0 && __nihil_tk_state[0] == 4 { __nihil_tk_state[0] = 1; }
-    __nihil_tk_ndone == #__nihil_tk_done {
-        __d = [0 ; 2 * #__nihil_tk_done];
-        __j = 0;
-        * __j < __nihil_tk_ndone { __d[__j] = __nihil_tk_done[__j]; __j = __j + 1; }
-        __nihil_tk_done = __d;
-    }
+    __nihil_tk_ndone == #__nihil_tk_done { __nihil_tk_done = __nihil_tk_grown(__nihil_tk_done, 2 * #__nihil_tk_done); }
     __nihil_tk_done[__nihil_tk_ndone] = __nihil_tk_me;
     __nihil_tk_ndone = __nihil_tk_ndone + 1;
     __nihil_task_next();
@@ -3811,6 +3820,35 @@ __nihil_task_sleep(ms = 0) {
     __nihil_task_next();
 }
 
+// the network (SPEC §23, §29): with tasks, this task waits until fd is ready for ev (POLLIN 1,
+// POLLOUT 4), at most limit ms (-1: no limit), and the others run meanwhile → false if the time came
+// first. Without tasks: true at once (the call that follows waits, as always)
+__nihil_net_wait(fd = 0, ev = 0, limit = -1) {
+    __nihil_tk_alive == 0 && __nihil_tk_me == 0 { : true; }
+    __nihil_tk_state[__nihil_tk_me] = 5;
+    __nihil_tk_fd[__nihil_tk_me] = fd;
+    __nihil_tk_ev[__nihil_tk_me] = ev;
+    __nihil_tk_got[__nihil_tk_me] = 0;
+    __nihil_tk_until[__nihil_tk_me] = -1;
+    limit >= 0 { __nihil_tk_until[__nihil_tk_me] = __nihil_now_ms() + limit; }
+    __nihil_task_next();
+    : __nihil_tk_got[__nihil_tk_me] == 1;
+}
+
+// what one read of fd gives (a STRING, "" at the end); with tasks, it waits first (at most limit
+// ms, -1: no limit; past it, "" as at the end)
+__nihil_net_read(fd = 0, n = 0, limit = -1) {
+    !__nihil_net_wait(fd, 1, limit) { : ""; }
+    : __nihil_str_at(__nihil_fd_read(fd, n));
+}
+
+// sends all of t → 0, or not 0 if the other side went away (with tasks, it waits until fd takes
+// something first, at most 15 s)
+__nihil_net_send(fd = 0, t = "") {
+    !__nihil_net_wait(fd, 4, 15000) { : -1; }
+    : __nihil_fd_send(fd, t);
+}
+
 // the program's end: it waits until every task has ended
 __nihil_tasks_finish() {
     __nihil_tk_alive == 0 { :; }
@@ -3818,10 +3856,49 @@ __nihil_tasks_finish() {
     __nihil_task_next();
 }
 
+// the tasks waiting for a descriptor: poll for them, at most timeout ms (-1: until one is ready);
+// those ready become ready. → how many wait for one
+__nihil_task_poll(timeout = 0) {
+    __n = #__nihil_tk_state;
+    __nf = 0;
+    __j = 0;
+    * __j < __n { __nihil_tk_state[__j] == 5 { __nf = __nf + 1; } __j = __j + 1; }
+    __nf == 0 { : 0; }
+    __b = __nihil_bytes(8 * __nf);                                        // struct pollfd: fd, events, revents
+    __a = __nihil_addr(__b);
+    __who = [0 ; __nf];
+    __k = 0;
+    __j = 0;
+    * __j < __n {
+        __nihil_tk_state[__j] == 5 {
+            __nihil_poke(__b, 8 * __k, __nihil_tk_fd[__j] & 255);
+            __nihil_poke(__b, 8 * __k + 1, (__nihil_tk_fd[__j] >> 8) & 255);
+            __nihil_poke(__b, 8 * __k + 2, (__nihil_tk_fd[__j] >> 16) & 255);
+            __nihil_poke(__b, 8 * __k + 4, __nihil_tk_ev[__j]);
+            __who[__k] = __j;
+            __k = __k + 1;
+        }
+        __j = __j + 1;
+    }
+    __r = __nihil_syscall([7, __a, __nf, timeout]);                       // poll
+    __r > 0 {
+        __k = 0;
+        * __k < __nf {
+            __nihil_u32_at(__b, 8 * __k + 4) >> 16 != 0 {                  // revents: ready, or closed or failed
+                __nihil_tk_state[__who[__k]] = 1;                         // (a read or send then says which)
+                __nihil_tk_got[__who[__k]] = 1;
+            }
+            __k = __k + 1;
+        }
+    }
+    : __nf;
+}
+
 // the next task ready after this one runs (this one too, when it is the only one); with none ready,
-// the program waits for the first whose time comes. → when this task runs again
+// the program waits in poll for the descriptors and the first time to come. → when this task runs again
 __nihil_task_next() {
     * true {
+        __nf = __nihil_task_poll(0);                                      // the descriptors ready now
         __now = __nihil_now_ms();
         __n = #__nihil_tk_state;
         __soonest = -1;
@@ -3829,7 +3906,10 @@ __nihil_task_next() {
         * __k <= __n {
             __j = (__nihil_tk_me + __k) % __n;
             __s = __nihil_tk_state[__j];
-            __s == 2 && __nihil_tk_until[__j] <= __now { __nihil_tk_state[__j] = 1; __s = 1; }
+            (__s == 2 || __s == 5 && __nihil_tk_until[__j] >= 0) && __nihil_tk_until[__j] <= __now {
+                __nihil_tk_state[__j] = 1;                                // its time came (a descriptor: got 0)
+                __s = 1;
+            }
             __s == 1 {
                 __j != __nihil_tk_me {
                     __nihil_tk_me = __j;
@@ -3838,11 +3918,16 @@ __nihil_task_next() {
                 }
                 :;
             }
-            __s == 2 && (__soonest < 0 || __nihil_tk_until[__j] < __soonest) { __soonest = __nihil_tk_until[__j]; }
+            (__s == 2 || __s == 5 && __nihil_tk_until[__j] >= 0) && (__soonest < 0 || __nihil_tk_until[__j] < __soonest) {
+                __soonest = __nihil_tk_until[__j];
+            }
             __k = __k + 1;
         }
-        __soonest < 0 { __nihil_fail_rt("every task waits, and none can go on"); }
-        ... __soonest - __now;
+        __soonest < 0 && __nf == 0 { __nihil_fail_rt("every task waits, and none can go on"); }
+        __wait = -1;
+        __soonest >= 0 { __wait = __soonest - __now; }
+        ... 0;                                                            // what was written goes out first
+        __nf > 0 { __nihil_task_poll(__wait); } || { ... __wait; }
     }
 }
 

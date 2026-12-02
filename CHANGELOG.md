@@ -12,8 +12,14 @@ before v2.0.
   stack and registers of every task waiting. Each task has its own protected calls. `tests/stage1/tasks`,
   `tasks_gc` (a value only on a waiting task's stack, while the others collect: it crashed without the scan),
   `tasks_protect` and `tasks_many`
-  - *Why:* the first step to a server that answers many connections in one process: the next one is the network
-    letting the other tasks run while a connection waits
+  - *Why:* the first step to a server that answers many connections in one process
+- With tasks, the network waits in the task that calls it (SPEC §29): `accept`, `receive`, `read`, `send`,
+  `respond` and the HTTP client wait for their descriptor while the others run, and with no task ready the program
+  waits in `poll` (`ppoll` on Linux on ARM64) for all of them and the first `... ms` to end. `receive` gives up
+  after 15 s without data, as `accept`'s deadline does without tasks. `tests/stage1/tasks_net`: a client that
+  sends half its request and waits does not hold a fast one (it hung for good before)
+  - *Why:* a server that answers each connection in a task: 200 requests that each wait 100 ms, 50 at a time,
+    took 0.55 s (20 s answered one at a time)
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.

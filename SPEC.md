@@ -1524,7 +1524,7 @@ about 3.5 s and 160 MB.
 A port and a connection are INTs (the sockets), and the calls are made on them,
 like the library (§21). Failures follow the rest of the library: a call that can
 fail gives an optional (`_`) or a `BOOL`, never an error code. A server answers one
-connection at a time:
+connection at a time (many at once with tasks, §29, or workers, §24):
 
 ```text
 srv? = 8740.listen();                    // only 127.0.0.1; 8740.listen_all() opens it to the network
@@ -1901,7 +1901,9 @@ every turn, so the list can grow inside the loop.
 
 `& name(…);` starts a task: `name(…)` runs alongside the rest of the program, on a stack of its
 own. Tasks take turns in one process: one runs until it waits, and then the next one that is
-ready runs. In this version a task waits with `... ms`, so `... 0` lets the others run first.
+ready runs. A task waits with `... ms` (`... 0` lets the others run first) and on the network:
+`accept`, `receive`, `read`, `send`, `respond` and the HTTP client (§23) wait in the task that called
+them, and the others run meanwhile.
 
 ```text
 work(name = "", ms = 0) {
@@ -1924,12 +1926,32 @@ work(name = "", ms = 0) {
   while another waits inside one. One not caught ends the program, as without tasks.
 - A task's stack has 8 MiB (the pages come when touched), with a guard page below it; at most
   65,536 tasks at once. When a task ends its stack goes back to the system.
-- Reading files and the network still waits in place, holding every task; the network that lets
-  the others run is the next step.
-- With workers (§24), each worker has its own tasks.
+- A server answers each connection in a task of its own, and a connection that is slow holds only
+  its task:
+
+  ```text
+  answer(c = 0) {
+      r? = c.receive();                 // waits in this task: the others go on
+      c.respond(200, "text/plain", "ok");
+  }
+  * true {
+      c? = port.accept();               // the others run until a connection comes
+      & answer(c || -1);
+  }
+  ```
+
+  With tasks, `receive` gives up after 15 s without data (as `accept`'s deadline does without
+  them), and `send` after 15 s in which the other side takes nothing.
+- Still waiting in place, holding every task: reading and writing files, `connect` (on the machine
+  itself it is at once), `p.wait()` and `<<`. A `send` of more than the socket takes at once waits
+  for the rest in place. With workers (§24), each worker has its own tasks, and an `accept` that
+  another worker answered first waits in place for the next connection.
 
 **Implementation.** The scheduler is prelude code (`__nihil_task_*`: the tasks ready, those
-waiting until a time, the program at its end). The runtime makes a task's stack, copies the
+waiting until a time, those waiting for a descriptor, the program at its end). Before each read,
+send or accept, a task waits for its descriptor; with no task ready the program waits in `poll`
+(Linux on ARM64: `ppoll`) for every descriptor waited for and the first time to come, and the call
+then finds what it needs at once. The runtime makes a task's stack, copies the
 arguments to it, and switches (`rt_syscall` with `n` 1058 … 1060): on x86-64 the stack (`rsp`) and
 `rbx`, `rbp`, `r12`–`r15`; on ARM64 two stacks (the program's, `x28`, and the one C calls use,
 `sp`), `x19`–`x30`, `Lbase_sp` and `Lstack_top`. The collector also scans the stack and the

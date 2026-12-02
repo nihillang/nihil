@@ -272,6 +272,7 @@ __nihil_rt_sys(__n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
         __p == -1 { : -__nihil_rt_errno(); }
         : __p;
     }
+    __n == 7 { : __nihil_rt_res(__nihil_c32("poll", a1, a2, a3)); }        // struct pollfd and its bits: the same
     __n == 10 { : __nihil_rt_res(__nihil_c32("mprotect", a1, a2, a3)); }
     __n == 11 { : __nihil_rt_res(__nihil_c32("munmap", a1, a2)); }
     __n == 13 {                                             // rt_sigaction: only SIG_DFL / SIG_IGN
