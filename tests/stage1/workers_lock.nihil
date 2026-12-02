@@ -1,0 +1,30 @@
+// workers writing one table by key at once (SPEC §24, §20.5): each takes the lock in a file of its
+// own, so no automatic number is given twice, even when the parent wrote the table before the fork
+P = @[#+id: INT(5); who: INT(2)];
+F = "build/workers_lock.dat";
+
+write(w = 0) {
+    i = 0;
+    * i < 60 { @{}>> F, P(0, w); i = i + 1; }
+}
+
+check() {
+    all = P @ F;
+    seen = [false ; 200];
+    twice = 0;
+    k = 0;
+    * k < #all { seen[all[k].id] { twice = twice + 1; } seen[all[k].id] = true; k = k + 1; }
+    >> $#all + " records, " + $twice + " numbers given twice\n";
+}
+
+@>> F, "";
+(F + ".nihil-seq").remove();
+@{}>> F, P(0, 0);                                // the lock file is open before the fork
+w = 3.workers();
+?write(w);                                       // an error is said, not started again forever
+#?! > 0 { >> "worker " + $w + ": " + ?! + "\n"; }
+w == 3 {
+    ... 1500;                                    // the others are done by then
+    ?check();
+    #?! > 0 { >> "check: " + ?! + "\n"; }
+}

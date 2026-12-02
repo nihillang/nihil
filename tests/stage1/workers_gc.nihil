@@ -1,0 +1,32 @@
+// workers and the collector (SPEC §24): each worker keeps a structure of its own (at the addresses
+// where the others keep theirs, shaped otherwise) while they all make garbage at once: each collects
+// its own heap, in maps of its own
+n = 20000;
+keep = ["" ; n];
+i = 0;
+* i < n { keep[i] = "item " + $i; i = i + 1; }
+w = 3.workers();
+PAIR = @[a: STRING(60); b: STRING(60)];
+mine = [PAIR() ; 2000];
+i = 0;
+* i < 2000 {
+    mine[i] = PAIR("a" + $i + "x".repeat((i * w) % 23), "b" + $(i * w));
+    i = i + 1;
+}
+round = 0;
+* round < 40 {
+    junk = ["" ; 20000];
+    j = 0;
+    * j < 20000 { junk[j] = "junk " + $(j * w) + " " + $round; j = j + 1; }
+    round = round + 1;
+}
+ok = true;
+i = 0;
+* i < n { keep[i] != "item " + $i { ok = false; } i = i + 1; }
+i = 0;
+* i < 2000 {
+    mine[i].a != "a" + $i + "x".repeat((i * w) % 23) || mine[i].b != "b" + $(i * w) { ok = false; }
+    i = i + 1;
+}
+... 300 * w;
+>> "worker " + $w + " " + $ok + "\n";

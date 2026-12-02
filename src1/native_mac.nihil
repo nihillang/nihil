@@ -290,6 +290,7 @@ __nihil_rt_sys(__n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
     __n == 33 { : __nihil_rt_fd_made(__nihil_rt_res(__nihil_c32("dup2", a1, a2))); }
     __n == 35 { : __nihil_rt_res(__nihil_c32("nanosleep", a1, a2)); }
     __n == 39 { : __nihil_rt_res(__nihil_c32("getpid")); }
+    __n == 110 { : __nihil_rt_res(__nihil_c32("getppid")); }               // (prctl, 157: none here, ENOSYS)
     __n == 41 { : __nihil_rt_own_socket(__nihil_c32("socket", a1, a2 & 15, a3), a2); }
     __n == 42 || __n == 49 {                                // connect, bind: macOS's sockaddr
         __a = __nihil_rt_sockaddr(a2);

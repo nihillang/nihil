@@ -6,6 +6,29 @@ before v2.0.
 
 ## Unreleased
 
+A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
+what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
+
+- `n.workers()` (SPEC §24): the rest of the program in `n` processes made with `fork`, each told its number
+  (`1 … n`). The process that called it stays behind: it starts again a worker that ends with an error or a
+  signal (with the same number, not before 1 s), and ends with 0 when every worker has ended with 0. On Linux
+  workers end with it (`PR_SET_PDEATHSIG`). `tests/stage1/workers` checks the numbers and a worker started
+  again; `tests/stage1/workers_gc` checks that each worker's heap stays whole while all of them collect
+  - *Why:* a server answered one connection at a time, so one slow request held every other one. Processes
+    give that with no change to the collector or the allocator, and use every core
+- The runtime has a fork of its own for the program (`rt_syscall` with `n = 1057`): a collection under way is
+  ended first, and on macOS and Linux on ARM64 the new process copies the collector's `used` and `marked` maps
+  into maps of its own
+  - *Why:* those maps are shared mappings (so a marking child can write them). After a plain `fork`, two heaps
+    that go their own ways marked in the same map, and a worker could free blocks it still used:
+    `workers_gc` failed that way under `NIHIL_GC_TORTURE=1` before
+- A worker opens its own lock file for writes by key (§20.5)
+  - *Why:* `flock` holds per open file, and a fork shares it: workers of a program that had written a table by
+    key before `workers()` did not wait for each other, and gave a number twice (`tests/stage1/workers_lock`)
+- `... 0` writes what was printed, as `... n` does, before it does not wait
+  - *Why:* the prelude flushes with it before a fork (`start`, `workers`); without it a worker wrote again what
+    its parent had printed before
+
 ## v4.20.0
 
 A program can read its command line. `argv()` in `std:env.nihil` gives the arguments it was started with, so a

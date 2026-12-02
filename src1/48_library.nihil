@@ -88,6 +88,7 @@ lib_target(t = 0, s = 0, n = 0) {
         name_is(s, n, "done") { : "__nihil_i_done"; }
         name_is(s, n, "wait") { : "__nihil_i_wait"; }
         name_is(s, n, "kill") { : "__nihil_i_kill"; }
+        name_is(s, n, "workers") { : "__nihil_i_workers"; }      // n processes (SPEC §24)
         : "";
     }
     t == TYPE_ARR | TYPE_INT {
@@ -138,7 +139,7 @@ lib_missing(t = 0, s = 0, n = 0) {
     t == TYPE_INT {
         put_str(" has no method '");
         put_source(s, n);
-        put_str("': it has listen, listen_all, accept, receive, read, send, respond and close (a port or a connection), write, close_input, done, wait and kill (a process)");
+        put_str("': it has listen, listen_all, accept, receive, read, send, respond and close (a port or a connection), write, close_input, done, wait and kill (a process), workers");
         error_end();
     }
     t == TYPE_ARR | TYPE_INT || t == TYPE_ARR | TYPE_FLOAT {
