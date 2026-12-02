@@ -3896,8 +3896,10 @@ __nihil_net_send(fd = 0, t = "") {
     __a = __nihil_addr(t);
     __o = 0;
     __until = __nihil_now_ms() + 15000;
+    __full = false;                                                   // the last try took nothing (EAGAIN)
     * __o < #t {
-        !__nihil_fd_ready(fd, 4) {
+        __nihil_now_ms() > __until { : -1; }                          // 15 s and nothing went out
+        __full || !__nihil_fd_ready(fd, 4) {                          // (after EAGAIN: the others run first)
             __w = __nihil_net_wait_until(fd, 4, __until);
             __w == -1 { : -2; }
             __w == 0 { : -1; }
@@ -3906,7 +3908,8 @@ __nihil_net_send(fd = 0, t = "") {
         __k > 2048 { __k = 2048; }
         __r = -4;
         * __r == -4 { __r = __nihil_syscall([44, fd, __a + __o, __k, 0x4040, 0, 0]); }   // MSG_DONTWAIT | MSG_NOSIGNAL
-        __r < 0 && __r != -11 { : -1; }                               // gone (EAGAIN: wait again)
+        __r < 0 && __r != -11 { : -1; }                               // gone
+        __full = __r == -11;
         __r > 0 {
             __o = __o + __r;
             __until = __nihil_now_ms() + 15000;

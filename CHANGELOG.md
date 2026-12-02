@@ -32,6 +32,9 @@ before v2.0.
   that starts again only when a piece goes out; closing a descriptor also cancels the tasks it woke that have not
   run yet, and they do not touch the number again (`respond` does not close it twice); an `accept` whose port was
   closed gives `_` (`tests/stage1/tasks_close_ready`: it accepted on a new port with the same number)
+- A third review: after a `send` that took nothing (`EAGAIN`) the task waits again instead of trying at once, and
+  the deadline is looked at before every try. Documented (§29): on macOS a connection opened before `workers()`
+  and written by more than one worker may make a `send` wait in place
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
