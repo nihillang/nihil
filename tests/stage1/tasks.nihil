@@ -3,6 +3,6 @@ work(name = "", n = 0, ms = 0) {
     i = 0;
     * i < n { >> name + " " + $i + "\n"; ... ms; i = i + 1; }
 }
-& work("a", 3, 30);
-& work("b", 3, 50);
+& work("a", 3, 100);                   // a 0 at 0 ms, a 1 at 100, a 2 at 200
+& work("b", 3, 250);                   // b 0 at 0, b 1 at 250, b 2 at 500
 >> "main\n";
