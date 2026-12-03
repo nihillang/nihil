@@ -1,0 +1,14 @@
+// many tasks (SPEC §29): their stacks are freed when they end, and used again
+done = 0;
+tick(n = 0) {
+    ... n % 5;
+    done = done + 1;
+}
+round = 0;
+* round < 3 {
+    i = 0;
+    * i < 200 { & tick(i); i = i + 1; }
+    * done < 200 * (round + 1) { ... 1; }
+    round = round + 1;
+}
+>> $done + "\n";

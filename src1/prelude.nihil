@@ -3748,3 +3748,110 @@ __nihil_worker_begin(parent = 0) {
         :: 1;                                                             // the parent ended before the call
     }
 }
+
+// ---- tasks (SPEC §29): & name(…) --------------------------------------------------------------
+// A task runs until it waits (... ms); then the next one that is ready runs, in turn. Task 0 is the
+// program. By number (the runtime's, which makes the stacks and switches, rt_syscall 1058 … 1060):
+// __nihil_tk_state 0 none, 1 ready, 2 waiting until __nihil_tk_until (ms, monotonic), 3 ended, 4 the
+// program at its end, waiting for the others. A task that ended has its stack freed by the next
+// one that runs again (not on the stack being let go of).
+__nihil_tk_state = [0 ; 1];
+__nihil_tk_until = [0 ; 1];
+__nihil_tk_me = 0;
+__nihil_tk_alive = 0;                     // tasks made and not ended, besides the program
+__nihil_tk_done = [0 ; 1];                // ended, stacks still to free
+__nihil_tk_ndone = 0;
+
+__nihil_now_ms() {
+    __b = __nihil_bytes(16);
+    __nihil_syscall([228, 1, __nihil_addr(__b)]);                         // clock_gettime(CLOCK_MONOTONIC)
+    __a = __nihil_addr(__b);
+    : __nihil_peek(__a) * 1000 + __nihil_peek(__a + 8) / 1000000;
+}
+
+// & name(…): the arguments (n bytes at at), copied to a new stack; the task starts at entry
+__nihil_task_spawn(at = 0, n = 0, entry = 0) {
+    __i = __nihil_syscall([1058, at, n, entry]);
+    __i >= #__nihil_tk_state {
+        __c = 2 * (__i + 1);
+        __s = [0 ; __c];
+        __u = [0 ; __c];
+        __j = 0;
+        * __j < #__nihil_tk_state { __s[__j] = __nihil_tk_state[__j]; __u[__j] = __nihil_tk_until[__j]; __j = __j + 1; }
+        __nihil_tk_state = __s;
+        __nihil_tk_until = __u;
+    }
+    __nihil_tk_state[0] == 0 { __nihil_tk_state[0] = 1; }                // the program, the first time
+    __nihil_tk_state[__i] = 1;
+    __nihil_tk_alive = __nihil_tk_alive + 1;
+}
+
+// the task's method returned: it ends, and another one runs (this call does not return)
+__nihil_task_end() {
+    __nihil_tk_state[__nihil_tk_me] = 3;
+    __nihil_tk_alive = __nihil_tk_alive - 1;
+    __nihil_tk_alive == 0 && __nihil_tk_state[0] == 4 { __nihil_tk_state[0] = 1; }
+    __nihil_tk_ndone == #__nihil_tk_done {
+        __d = [0 ; 2 * #__nihil_tk_done];
+        __j = 0;
+        * __j < __nihil_tk_ndone { __d[__j] = __nihil_tk_done[__j]; __j = __j + 1; }
+        __nihil_tk_done = __d;
+    }
+    __nihil_tk_done[__nihil_tk_ndone] = __nihil_tk_me;
+    __nihil_tk_ndone = __nihil_tk_ndone + 1;
+    __nihil_task_next();
+}
+
+// ... ms: this task waits ms milliseconds (0: the others ready run first); the others run meanwhile
+__nihil_task_sleep(ms = 0) {
+    __nihil_tk_alive == 0 && __nihil_tk_me == 0 { ... ms; :; }          // no task: as without them
+    ... 0;                                                                // what was written goes out first
+    __nihil_tk_state[__nihil_tk_me] = 2;
+    __nihil_tk_until[__nihil_tk_me] = __nihil_now_ms() + ms;
+    __nihil_task_next();
+}
+
+// the program's end: it waits until every task has ended
+__nihil_tasks_finish() {
+    __nihil_tk_alive == 0 { :; }
+    __nihil_tk_state[0] = 4;
+    __nihil_task_next();
+}
+
+// the next task ready after this one runs (this one too, when it is the only one); with none ready,
+// the program waits for the first whose time comes. → when this task runs again
+__nihil_task_next() {
+    * true {
+        __now = __nihil_now_ms();
+        __n = #__nihil_tk_state;
+        __soonest = -1;
+        __k = 1;
+        * __k <= __n {
+            __j = (__nihil_tk_me + __k) % __n;
+            __s = __nihil_tk_state[__j];
+            __s == 2 && __nihil_tk_until[__j] <= __now { __nihil_tk_state[__j] = 1; __s = 1; }
+            __s == 1 {
+                __j != __nihil_tk_me {
+                    __nihil_tk_me = __j;
+                    __nihil_syscall([1059, __j]);
+                    __nihil_task_free_done();                             // back: this task runs again
+                }
+                :;
+            }
+            __s == 2 && (__soonest < 0 || __nihil_tk_until[__j] < __soonest) { __soonest = __nihil_tk_until[__j]; }
+            __k = __k + 1;
+        }
+        __soonest < 0 { __nihil_fail_rt("every task waits, and none can go on"); }
+        ... __soonest - __now;
+    }
+}
+
+// the stacks of the tasks that ended, now that none of them runs
+__nihil_task_free_done() {
+    * __nihil_tk_ndone > 0 {
+        __nihil_tk_ndone = __nihil_tk_ndone - 1;
+        __i = __nihil_tk_done[__nihil_tk_ndone];
+        __nihil_syscall([1060, __i]);
+        __nihil_tk_state[__i] = 0;
+    }
+}
