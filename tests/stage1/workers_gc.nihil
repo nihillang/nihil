@@ -1,6 +1,11 @@
 // workers and the collector (SPEC §24): each worker keeps a structure of its own (at the addresses
 // where the others keep theirs, shaped otherwise) while they all make garbage at once: each collects
 // its own heap, in maps of its own
+base = "build/workers_gc_test";
+base.make_dir();
+(base + "/1").remove();
+(base + "/2").remove();
+(base + "/3").remove();
 n = 20000;
 keep = ["" ; n];
 i = 0;
@@ -27,6 +32,12 @@ i = 0;
 * i < 2000 {
     mine[i].a != "a" + $i + "x".repeat((i * w) % 23) || mine[i].b != "b" + $(i * w) { ok = false; }
     i = i + 1;
+}
+@>> base + "/" + $w, "done";                     // the order of the lines: once all are done (with the
+tries = 0;                                       // collector under pressure one may take much longer)
+* tries < 600 && !((base + "/1").is_file() && (base + "/2").is_file() && (base + "/3").is_file()) {
+    ... 100;
+    tries = tries + 1;
 }
 ... 300 * w;
 >> "worker " + $w + " " + $ok + "\n";
