@@ -1950,7 +1950,8 @@ work(name = "", ms = 0) {
   an `accept` that another worker answered first waits in place for the next connection. A
   connection opened before `workers()` and written by more than one worker may also make a `send`
   wait in place on macOS (its kernel waits for room even with `MSG_DONTWAIT` once another process
-  filled it); a connection accepted after the fork belongs to one worker.
+  filled it), and its 15 s do not end that wait; a connection accepted after the fork belongs to one
+  worker.
 
 **Implementation.** The scheduler is prelude code (`__nihil_task_*`: the tasks ready, those
 waiting until a time, those waiting for a descriptor, the program at its end). Before each read,
@@ -1961,7 +1962,7 @@ woken by the same descriptor may have taken what was there. A `send` goes out in
 with `MSG_DONTWAIT`, each when the socket takes it (`POLLOUT` promises that much free,
 `SO_SNDLOWAT`; macOS may wait in a larger send even with `MSG_DONTWAIT`); after a try that took
 nothing (`EAGAIN`) the task waits again, letting the others run; its 15 s start again when a piece
-goes out, and are looked at before every try. Closing a descriptor cancels the tasks waiting for it, and those woken by it that
+goes out, and are looked at after every wait, before the try (a task woken by its descriptor may run only after they ended); `EINTR` counts as `EAGAIN`. Closing a descriptor cancels the tasks waiting for it, and those woken by it that
 have not run yet: they do not touch the number again (`respond` does not close it a second time).
 A new task frees the stacks of those that ended before its method starts. The runtime makes a task's stack, copies the
 arguments to it, and switches (`rt_syscall` with `n` 1058 … 1060): on x86-64 the stack (`rsp`) and

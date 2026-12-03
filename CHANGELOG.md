@@ -39,7 +39,11 @@ before v2.0.
   number again, which a new connection has: it closed it before the second review), `tasks_send_deadline` (a
   client that never reads: `respond` gives `false` 15 s after the last piece went out, and the others run
   meanwhile) and `workers_send_shared` (two workers send on one connection opened before `workers()`: every
-  byte of both arrives)
+  byte of both arrives; any other byte is counted apart)
+- A fourth review: the 15 s are looked at after every wait, before the send, so a task that runs again only after
+  they ended gives up instead of sending and starting them again (`workers_send_late`: another task held the
+  process past them while the client began to read; `respond` gave `true` before); `EINTR` counts as `EAGAIN`.
+  `tasks_respond_close` also says the new connection has the closed number
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.

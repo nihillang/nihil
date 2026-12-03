@@ -1,2 +1,2 @@
 respond: false
-new connection: ping
+new connection: ping, same number: true

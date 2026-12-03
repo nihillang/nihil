@@ -14,15 +14,17 @@ answer() {
 
 closer() {
     ... 100;                                     // answer waits to send by now
+    old = held;
     held.close();
     c2? = "127.0.0.1".connect(PORT);             // its number may be the one closed
     s2? = port.accept();
     a = c2 || -1;
     b = s2 || -1;
+    again = a == old || b == old;                // the new connection has the closed number
     ... 100;                                     // answer runs again meanwhile: a and b stay open
     a.send("ping");
     got? = b.read();
-    >> "new connection: " + (got || "(closed)") + "\n";
+    >> "new connection: " + (got || "(closed)") + ", same number: " + $again + "\n";
 }
 
 c1? = "127.0.0.1".connect(PORT);                 // never read

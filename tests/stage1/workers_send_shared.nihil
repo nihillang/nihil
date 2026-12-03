@@ -21,14 +21,15 @@ read_all() {
     ... 1000;                                    // both senders find the socket full first
     a = 0;
     b = 0;
-    * a + b < 2 * N {
+    other = 0;
+    * a + b + other < 2 * N {
         piece? = client.read();
-        piece == _ { >> "closed after " + $(a + b) + " bytes\n"; :: 1; }
+        piece == _ { >> "closed after " + $(a + b + other) + " bytes\n"; :: 1; }
         p = piece || "";
         i = 0;
-        * i < #p { p[i] == 'a' { a = a + 1; } || { b = b + 1; } i = i + 1; }
+        * i < #p { p[i] == 'a' { a = a + 1; } || p[i] == 'b' { b = b + 1; } || { other = other + 1; } i = i + 1; }
     }
-    >> "a: " + $a + ", b: " + $b + "\n";
+    >> "a: " + $a + ", b: " + $b + ", other: " + $other + "\n";
 }
 
 w = 3.workers();
