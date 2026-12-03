@@ -1,0 +1,27 @@
+// a send to a client that never reads gives up 15 s after the last piece went out (SPEC §29): respond
+// gives false, and the other tasks run while it waits (15 s and more: the socket takes pieces at first)
+PORT = 47336;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+BIG = "x".repeat(8 << 20);                       // more than a socket takes at once
+held = -1;
+done = false;
+ticks = 0;
+
+answer() {
+    ok = held.respond(200, "text/plain", BIG);
+    done = true;
+    ok { >> "respond: true\n"; } || { >> "respond: false\n"; }
+}
+
+ticker() {
+    * !done { ... 500; ticks = ticks + 1; }
+    ticks >= 29 { >> "the others ran for 15 s and more\n"; } || { >> "ticks: " + $ticks + "\n"; }
+}
+
+c1? = "127.0.0.1".connect(PORT);                 // never read
+s1? = port.accept();
+held = s1 || -1;
+& answer();
+& ticker();

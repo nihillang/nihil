@@ -35,6 +35,11 @@ before v2.0.
 - A third review: after a `send` that took nothing (`EAGAIN`) the task waits again instead of trying at once, and
   the deadline is looked at before every try. Documented (§29): on macOS a connection opened before `workers()`
   and written by more than one worker may make a `send` wait in place
+- Tests for what the reviews fixed: `tasks_respond_close` (a `respond` cancelled by a close does not close the
+  number again, which a new connection has: it closed it before the second review), `tasks_send_deadline` (a
+  client that never reads: `respond` gives `false` 15 s after the last piece went out, and the others run
+  meanwhile) and `workers_send_shared` (two workers send on one connection opened before `workers()`: every
+  byte of both arrives)
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
