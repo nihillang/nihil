@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+## v4.21.0
+
+A server can answer many connections at once. `& name(…);` runs a method as a task, alongside the rest of the
+program, and the network waits in the task that calls it, so a slow client holds only its own task; `n.workers()`
+runs the program in `n` processes, each with tasks of its own. A recursion too deep now ends as a runtime error,
+and `c.receive()` gives the whole request a deadline.
+
 - Tasks (SPEC §29): `& name(…);` runs a method alongside the program, on a stack of its own; `... ms` lets the
   others run while it waits, and the program's end waits for them. The scheduler is prelude code; the runtime
   makes the stacks and switches (x86-64: one stack; ARM64: two, `x28` and `sp`), and the collector scans the
