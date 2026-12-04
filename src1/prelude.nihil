@@ -3244,10 +3244,11 @@ __nihil_i_receive(fd = 0, ms = 15000) {
     __want = 0;                                      // the request's whole length, once known
     * true {
         __left = __until - __nihil_now_ms();
-        __left < 0 { : _; }
+        __left <= 0 { : _; }
         __left > 15000 { __left = 15000; }
         __s = __nihil_net_read(fd, 65536, __left);         // (tasks: at most 15 s, as accept's deadline, and
-        #__s == 0 && __nihil_now_ms() > __until { : _; }    // never past the whole request's)
+        #__s == 0 && __nihil_now_ms() >= __until { : _; }   // never past the whole request's; the
+                                                            // scheduler wakes it at the deadline, not after)
         #__s == 0 {
             __n == 0 { : _; }
             : __nihil_sub(__buf, 0, __n);
