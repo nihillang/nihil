@@ -1,0 +1,42 @@
+// tasks and the network (SPEC §29, §23): a server answers each connection in a task of its own, and
+// a connection that waits holds only its own task: the fast client is answered first
+PORT = 47321;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+
+answer(c = 0) {
+    r? = c.receive();
+    c.respond(200, "text/plain", "hello " + (r || "").http_path());
+}
+
+serve(n = 0) {
+    i = 0;
+    * i < n {
+        c? = port.accept();
+        & answer(c || -1);
+        i = i + 1;
+    }
+}
+
+client(name = "", slow = 0) {
+    c? = "127.0.0.1".connect(PORT);
+    conn = c || -1;
+    req = "GET /" + name + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    slow > 0 {
+        conn.send(req.slice(0, 10));
+        ... slow;
+        conn.send(req.slice(10));
+    } || {
+        conn.send(req);
+    }
+    whole = "";
+    piece? = conn.read();
+    * piece != _ { whole = whole + (piece || ""); piece = conn.read(); }
+    conn.close();
+    >> name + ": " + whole.http_body() + "\n";
+}
+
+& serve(2);
+& client("slow", 300);
+& client("fast", 0);

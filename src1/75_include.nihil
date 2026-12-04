@@ -225,6 +225,7 @@ expand(k = 0, depth = 0) {
             uses_prelude = true;
         }
         t == '@' && peek_type() == '[' { uses_prelude = true; }    // a data model: records use the prelude
+        t == '&' && (prev == T_END || prev == ';' || prev == '{' || prev == '}') { uses_prelude = true; uses_tasks = true; }   // & f(x): a task
         t == '{' && (prev == '=' || prev == '(' || prev == ',' || prev == ':' || prev == '[') { uses_prelude = true; }   // a MAP literal
         t == '[' { brackets = brackets + 1; }
         t == ']' && brackets > 0 { brackets = brackets - 1; }

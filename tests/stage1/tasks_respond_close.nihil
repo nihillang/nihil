@@ -1,0 +1,34 @@
+// a respond cancelled by a close while it waits to send (SPEC §29): it gives false and does not close
+// the number again, which a new connection opened meanwhile may already have
+PORT = 47335;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+BIG = "x".repeat(8 << 20);                       // more than a socket takes at once
+held = -1;
+
+answer() {
+    ok = held.respond(200, "text/plain", BIG);   // the client does not read: it waits to send
+    ok { >> "respond: true\n"; } || { >> "respond: false\n"; }
+}
+
+closer() {
+    ... 100;                                     // answer waits to send by now
+    old = held;
+    held.close();
+    c2? = "127.0.0.1".connect(PORT);             // its number may be the one closed
+    s2? = port.accept();
+    a = c2 || -1;
+    b = s2 || -1;
+    again = a == old || b == old;                // the new connection has the closed number
+    ... 100;                                     // answer runs again meanwhile: a and b stay open
+    a.send("ping");
+    got? = b.read();
+    >> "new connection: " + (got || "(closed)") + ", same number: " + $again + "\n";
+}
+
+c1? = "127.0.0.1".connect(PORT);                 // never read
+s1? = port.accept();
+held = s1 || -1;
+& answer();
+& closer();

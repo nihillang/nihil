@@ -1,0 +1,14 @@
+// tasks (SPEC §29): & name(…) runs a method alongside the program; ... ms lets the others run while
+// it waits (... 0: the others ready run first, in turn)
+work(name = "", n = 0) {
+    i = 0;
+    * i < n { >> name + " " + $i + "\n"; ... 0; i = i + 1; }
+}
+late(ms = 0) {
+    ... ms;
+    >> "late\n";
+}
+& late(200);
+& work("a", 3);
+& work("b", 3);
+>> "main\n";

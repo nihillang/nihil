@@ -1,0 +1,26 @@
+// two tasks wait to accept on one port (SPEC §29): a connection wakes both, one takes it, and the
+// other waits again instead of holding every task in accept
+PORT = 47332;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+taken = 0;
+
+take(name = "") {
+    c? = port.accept();
+    taken = taken + 1;
+    (c || -1).close();
+}
+
+knock(ms = 0) {
+    ... ms;
+    c? = "127.0.0.1".connect(PORT);
+    (c || -1).close();
+}
+
+& take("a");
+& take("b");
+& knock(50);
+& knock(200);
+... 400;
+>> $taken + " taken\n";

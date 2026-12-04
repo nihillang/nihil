@@ -95,6 +95,14 @@
 %define PROF_MID        (BASE_DATA + 0x708)
 %define PROF_HI         (BASE_DATA + 0x710)
 %define PROF_TOP        (BASE_DATA + 0x718)    ; the top of the stack (frames are below it)
+; tasks (SPEC §29, rt_task_new): TASKS is a table of 64-byte entries (made at the first task), task
+; 0 the program; TASK_CUR the one running, TASK_N the entries made. An entry: [rsp, the stack's top,
+; the stack, its length, PROT_BASE, PROT_DEPTH, ERR_LEN, 1 while alive]
+%define TASKS           (BASE_DATA + 0x720)
+%define TASK_CUR        (BASE_DATA + 0x728)
+%define TASK_N          (BASE_DATA + 0x730)
+%define TASKS_MAX       65536
+%define TASK_STACK      8388608                ; 8 MiB each (pages come when touched), a guard page below
 %define OUTPUT_BUF       (BASE_DATA + 0x1000)   ; standard output buffer
 %define OUTPUT_CAP       65536
 %define IN_BUF         (BASE_DATA + 0x11000)  ; standard input buffer

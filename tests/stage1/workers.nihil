@@ -1,0 +1,14 @@
+// workers (SPEC §24): the same program in n processes
+>> $0.workers() + "\n";                         // 0: nothing started, this process goes on
+base = "build/workers_test";
+base.make_dir();
+(base + "/again").remove();
+>> "before\n";
+w = 3.workers();
+// worker 2 fails the first time: it is started again (after 1 s), with the same number
+w == 2 && !(base + "/again").is_file() {
+    @>> base + "/again", "x";
+    :: 3;
+}
+... 300 * w;
+>> "worker " + $w + "\n";

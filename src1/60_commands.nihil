@@ -22,6 +22,7 @@ command() {
     t == T_OR { error("'||' only continues a conditional chain: cond { … } || cond { … } || { … }"); }
     t == T_EXIT { cmd_exit(); :; }
     t == T_PAUSE { cmd_pause(); :; }
+    t == '&' { cmd_spawn(); :; }
     t == T_WRITE_FILE || t == T_APPEND_FILE { cmd_write_file(t); :; }
     t == T_ERROR_OUT { cmd_print_error(); :; }
     t == '@' && peek_type() == '[' { cmd_write_record(); :; }
@@ -718,8 +719,46 @@ cmd_pause() {
         put_type(t);
         error_end();
     }
-    emit_call_rt(RT_SLEEP);
+    pi >= prelude_end && uses_tasks {
+        op_push(R_AX);
+        call_prelude("__nihil_task_sleep", 8);   // with tasks: this one waits, the others run (SPEC §29)
+    } || {
+        emit_call_rt(RT_SLEEP);
+    }
     expect(';', "';'");
+}
+
+// & name(…);  — a task (SPEC §29): name(…) runs on a stack of its own, alongside the program
+cmd_spawn() {
+    next_token();
+    tok_type != T_IDENT || peek_type() != '(' { error_expected("a method call after '&': & name(…);"); }
+    k = lookup(tok_start, tok_len);
+    spawn_next = true;
+    call_method(k);
+    expect(';', "';'");
+}
+
+// the arguments pushed: the prelude makes the task (its stack, with them copied to it), and the
+// program jumps over where the task starts: the method, then the task's end (which does not return)
+spawn_call(k = 0, base = 0, np = 0) {
+    total = 0;
+    j = 0;
+    np { total = total + size_param(base + j); j = j + 1; }
+    op_lea(R_AX, R_SP, 0, 0);               // lea rax, [rsp]: the arguments
+    op_push(R_AX);
+    op_load(OP_IMM, R_AX, total);
+    op_push(R_AX);
+    entry = op_lea_fwd(R_AX);               // lea rax, [rip + entry]
+    op_push(R_AX);
+    call_prelude("__nihil_task_spawn", 24);
+    total > 0 { op_stack(total, 1); }
+    over = op_jmp();
+    patch_to_here(entry);
+    last_target = size_code;
+    call_prelude("__nihil_task_begin", 0);
+    op_call_method(k);
+    call_prelude("__nihil_task_end", 0);
+    patch_here(over);
 }
 
 // @>> path, text ;    — creates or replaces the file, atomically

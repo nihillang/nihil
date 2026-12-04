@@ -2320,12 +2320,30 @@ native_start() {
     a_line("mov x29, sp");
     a_line("str x0, [sp, #16]");
     arm_linux { a_line("ldr x3, [x1, #16]"); } || { a_line("ldr x3, [x1, #24]"); }   // si_addr
+    // the guard of the stack that runs now: the program's (16 MiB at Lstack_low, its top 0x11000000 - 64
+    // above), or a task's (SPEC §29, native.nihil's __nihil_rt_task_new: 16 KiB right below its 8 MiB,
+    // whose top is 64 bytes below the end). nh_task_switch keeps Lstack_top the running one's
     a_ins("adrp x4, "); a_hi("Lstack_low"); a_nl();
     a_ins("ldr x4, [x4, "); a_lo("Lstack_low"); a_str("]"); a_nl();
-    a_line("cmp x3, x4");
-    a_line("b.lo Lsegv_other");
+    a_ins("adrp x6, "); a_hi("Lstack_top"); a_nl();
+    a_ins("ldr x6, [x6, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("mov x5, #0x11000000");
+    a_line("add x5, x4, x5");
+    a_line("sub x5, x5, #64");            // the program's top
+    a_line("cmp x6, x5");
+    a_line("b.eq Lsegv_main");
+    a_line("add x5, x6, #64");            // a task: its guard's end is 8 MiB below the end of its stacks
+    a_line("mov x7, #0x800000");
+    a_line("sub x5, x5, x7");
+    a_line("mov x7, #16384");
+    a_line("sub x4, x5, x7");
+    a_line("b Lsegv_in");
+    a_str("Lsegv_main:"); a_nl();
     a_line("mov x5, #0x1000000");
     a_line("add x5, x4, x5");
+    a_str("Lsegv_in:"); a_nl();           // x4 … x5: the guard
+    a_line("cmp x3, x4");
+    a_line("b.lo Lsegv_other");
     a_line("cmp x3, x5");
     a_line("b.hs Lsegv_other");
     a_line("mov x0, #2");
@@ -2370,6 +2388,45 @@ native_start() {
     a_line("stp x23, x24, [x0, #32]");
     a_line("stp x25, x26, [x0, #48]");
     a_line("stp x27, x28, [x0, #64]");
+    a_line("ret");
+    // nh_task_switch(from, to) (SPEC §29, native.nihil): x19 … x30, sp, Lbase_sp and Lstack_top into
+    // the entry from, then those of to: it returns in the task that called it when it last ran
+    a_str("_nh_task_switch:"); a_nl();
+    a_line("stp x19, x20, [x0]");
+    a_line("stp x21, x22, [x0, #16]");
+    a_line("stp x23, x24, [x0, #32]");
+    a_line("stp x25, x26, [x0, #48]");
+    a_line("stp x27, x28, [x0, #64]");
+    a_line("stp x29, x30, [x0, #80]");
+    a_line("mov x16, sp");
+    a_line("str x16, [x0, #96]");
+    a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();
+    a_ins("ldr x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
+    a_line("str x17, [x0, #104]");
+    a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
+    a_ins("ldr x17, [x16, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("str x17, [x0, #112]");
+    a_line("ldp x19, x20, [x1]");
+    a_line("ldp x21, x22, [x1, #16]");
+    a_line("ldp x23, x24, [x1, #32]");
+    a_line("ldp x25, x26, [x1, #48]");
+    a_line("ldp x27, x28, [x1, #64]");
+    a_line("ldp x29, x30, [x1, #80]");
+    a_line("ldr x16, [x1, #96]");
+    a_line("mov sp, x16");
+    a_line("ldr x17, [x1, #104]");
+    a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();
+    a_ins("str x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
+    a_line("ldr x17, [x1, #112]");
+    a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
+    a_ins("str x17, [x16, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("mov x0, #0");
+    a_line("ret");
+    // a new task's first switch lands here: where it starts is in x19
+    a_str("Ltask_boot:"); a_nl();
+    a_line("br x19");
+    a_str("_nh_task_boot_at:"); a_nl();
+    a_line("adr x0, Ltask_boot");
     a_line("ret");
     // nh_resume(record, sp): back where a protected call resumes, after a runtime error in it
     // (native.nihil: x28, x29, where, x19 … x26 as the call had them), with rax and rdx 0

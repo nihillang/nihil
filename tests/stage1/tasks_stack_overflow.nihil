@@ -1,0 +1,16 @@
+// a recursion too deep in a task (SPEC §8.3, §29): its stack (8 MiB) runs out into its own guard, and
+// the program ends with the same message and code 2, not a crash
+deep(n = 0) {
+    n == 0 { : 0; }
+    : 1 + deep(n - 1);
+}
+
+go() {
+    >> deep(1000000000);
+}
+
+note = "depth " + $deep(1000);
+!>> note.slice(99);
+& go();
+... 1000;
+>> "not reached\n";
