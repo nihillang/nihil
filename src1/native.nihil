@@ -953,6 +953,7 @@ __nihil_tk = 0;
 __nihil_tk_n = 0;
 __nihil_tk_cur = 0;
 __nihil_tk_len = (8 << 20) + (1 << 20) + 2 * 16384;   // a guard, sp's 1 MiB, a guard, x28's 8 MiB
+                                                        // (42_arm.nihil's Lsegv knows where x28's guard is)
 
 __nihil_rt_task_new(at = 0, n = 0, entry = 0) {
     __nihil_tk == 0 {

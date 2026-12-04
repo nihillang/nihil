@@ -1,0 +1,13 @@
+// a recursion too deep (SPEC §8.3): the stack runs out into a guard, and the program ends with a
+// message and code 2, as any runtime error, instead of a crash or (on ARM64, before) writing over
+// the memory below its stack. It allocates first: on x86_64 the handler comes with the heap
+deep(n = 0) {
+    n == 0 { : 0; }
+    : 1 + deep(n - 1);
+}
+// what was written before it stays in the output's buffer and is lost (the runtime that writes it
+// needs the stack): this test writes nothing before
+note = "depth " + $deep(1000);
+!>> note.slice(99);
+>> deep(1000000000);
+>> "not reached\n";
