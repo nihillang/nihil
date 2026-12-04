@@ -67,6 +67,22 @@ what it loaded before is theirs too, and each connection on a port opened before
 - `... 0` writes what was printed, as `... n` does, before it does not wait
   - *Why:* the prelude flushes with it before a fork (`start`, `workers`); without it a worker wrote again what
     its parent had printed before
+- A recursion too deep ends as a runtime error: `nihil: stack overflow: recursion too deep`, code 2 (SPEC §8.3). In a task
+  too (§29): on ARM64 the handler knows the guard of the stack that runs (`tests/stage1/tasks_stack_overflow`; it
+  ended with SIGBUS and no message before).
+  On ARM64 (macOS and Linux) the program's stack of 256 MiB now has a guard of 16 MiB below it, which nothing may
+  touch, and SIGSEGV/SIGBUS in the guard write the message (`native_start` in src1/42_arm.nihil; for Linux,
+  `_mprotect` and `_sigaction` in src1/nhlibc.c). On x86_64 the stack is the system's, whose guard the kernel
+  keeps; `segv_arm` in src/runtime.asm gives SIGSEGV a handler of its own on a stack of its own, from the first
+  allocation on. A fault anywhere else gets the default back. `tests/stage1/stack_overflow`
+  - *Why:* on ARM64 the stack was a mapping of 256 MiB with nothing below it to stop a recursion: on macOS
+    the region right below was one of the C library's (64 MiB of `malloc`'s), so a recursion 10 million deep
+    wrote over it and went on, and a deeper one died with SIGBUS once past it. A program whose recursion follows
+    its input (a parser) could be made to write over memory. On x86_64 nothing was written out of place, but
+    the program died with SIGSEGV and no word. The output still in the buffer is lost (writing it needs the
+    stack), which SPEC §8.3 says
+- SPEC §6.1: INT overflow is silent, as in Go or Java, and a program that multiplies values it read checks the
+  range itself
 - `c.receive()` gives the whole request a deadline: 15 s, or `c.receive(ms)`. When it passes, the answer is `_`,
   as for a client that closed, and the servers that close such a connection already go on to the next one;
   with tasks, a wait for the next piece ends there too.

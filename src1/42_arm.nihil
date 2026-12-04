@@ -2264,8 +2264,11 @@ native_start() {
     a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();    // the sp of the program's code (protected calls restore it)
     a_line("mov x17, sp");
     a_ins("str x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
-    a_line("mov x0, #0");                 // the program's stack: 256 MiB (pages come when touched)
-    a_line("mov x1, #268435456");
+    // the program's stack: 256 MiB (pages come when touched), above a guard of 16 MiB that nothing
+    // may touch. A recursion too deep writes into the guard and stops there with a message (Lsegv),
+    // instead of writing over whatever the system mapped below the stack
+    a_line("mov x0, #0");
+    a_line("mov x1, #0x11000000");
     a_line("mov x2, #3");
     a_line("mov x3, #4098");              // MAP_PRIVATE | MAP_ANON
     a_line("mov x4, #-1");
@@ -2273,7 +2276,29 @@ native_start() {
     a_line("bl _mmap");
     a_line("cmn x0, #1");
     a_line("b.eq Lno_stack");
-    a_line("mov x16, #268435456");
+    a_ins("adrp x16, "); a_hi("Lstack_low"); a_nl();
+    a_ins("str x0, [x16, "); a_lo("Lstack_low"); a_str("]"); a_nl();
+    a_line("mov x19, x0");
+    a_line("mov x1, #0x1000000");
+    a_line("mov x2, #0");                 // PROT_NONE
+    a_line("bl _mprotect");
+    a_line("sub sp, sp, #16");            // struct sigaction (macOS's: handler, mask, flags)
+    a_line("adr x16, Lsegv");
+    a_line("str x16, [sp]");
+    a_line("mov x16, #0x40");             // SA_SIGINFO
+    a_line("str wzr, [sp, #8]");
+    a_line("str w16, [sp, #12]");
+    a_line("mov x0, #11");                // SIGSEGV
+    a_line("mov x1, sp");
+    a_line("mov x2, #0");
+    a_line("bl _sigaction");
+    a_line("mov x0, #10");                // SIGBUS (macOS's number; nhlibc's _sigaction maps it)
+    a_line("mov x1, sp");
+    a_line("mov x2, #0");
+    a_line("bl _sigaction");
+    a_line("add sp, sp, #16");
+    a_line("mov x0, x19");
+    a_line("mov x16, #0x11000000");
     a_line("add x0, x0, x16");
     a_line("sub x0, x0, #64");
     a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
@@ -2286,6 +2311,59 @@ native_start() {
     a_str("Lno_stack:"); a_nl();
     a_line("mov x0, #2");
     a_line("bl __exit");
+    // Lsegv(signal, siginfo, context): SIGSEGV or SIGBUS. In the guard below the program's stack it
+    // is a recursion too deep: the message and exit 2, as a runtime error (SPEC §8.3; what is still in
+    // the output's buffer is lost: the runtime that would write it needs the stack). Anywhere else it
+    // is not the stack's: the default comes back, and the same instruction faults again, by default
+    a_str("Lsegv:"); a_nl();
+    a_line("stp x29, x30, [sp, #-32]!");
+    a_line("mov x29, sp");
+    a_line("str x0, [sp, #16]");
+    arm_linux { a_line("ldr x3, [x1, #16]"); } || { a_line("ldr x3, [x1, #24]"); }   // si_addr
+    // the guard of the stack that runs now: the program's (16 MiB at Lstack_low, its top 0x11000000 - 64
+    // above), or a task's (SPEC §29, native.nihil's __nihil_rt_task_new: 16 KiB right below its 8 MiB,
+    // whose top is 64 bytes below the end). nh_task_switch keeps Lstack_top the running one's
+    a_ins("adrp x4, "); a_hi("Lstack_low"); a_nl();
+    a_ins("ldr x4, [x4, "); a_lo("Lstack_low"); a_str("]"); a_nl();
+    a_ins("adrp x6, "); a_hi("Lstack_top"); a_nl();
+    a_ins("ldr x6, [x6, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("mov x5, #0x11000000");
+    a_line("add x5, x4, x5");
+    a_line("sub x5, x5, #64");            // the program's top
+    a_line("cmp x6, x5");
+    a_line("b.eq Lsegv_main");
+    a_line("add x5, x6, #64");            // a task: its guard's end is 8 MiB below the end of its stacks
+    a_line("mov x7, #0x800000");
+    a_line("sub x5, x5, x7");
+    a_line("mov x7, #16384");
+    a_line("sub x4, x5, x7");
+    a_line("b Lsegv_in");
+    a_str("Lsegv_main:"); a_nl();
+    a_line("mov x5, #0x1000000");
+    a_line("add x5, x4, x5");
+    a_str("Lsegv_in:"); a_nl();           // x4 … x5: the guard
+    a_line("cmp x3, x4");
+    a_line("b.lo Lsegv_other");
+    a_line("cmp x3, x5");
+    a_line("b.hs Lsegv_other");
+    a_line("mov x0, #2");
+    a_line("adr x1, Lsegv_msg");
+    a_line("mov x2, #42");
+    a_line("bl _write");
+    a_line("mov x0, #2");
+    a_line("bl __exit");
+    a_str("Lsegv_other:"); a_nl();
+    a_line("stp xzr, xzr, [sp, #-16]!");  // SIG_DFL
+    a_line("ldr x0, [sp, #32]");
+    a_line("mov x1, sp");
+    a_line("mov x2, #0");
+    a_line("bl _sigaction");
+    a_line("add sp, sp, #16");
+    a_line("ldp x29, x30, [sp], #32");
+    a_line("ret");
+    a_str("Lsegv_msg:"); a_nl();
+    a_line(".ascii \"nihil: stack overflow: recursion too deep\\n\"");
+    a_line(".p2align 2");
     // for the runtime (src1/native.nihil), as C functions: the sp of the program's code, its stack's
     // top, the globals, and x19 … x28 (the collector's roots)
     a_str("_nh_base_sp:"); a_nl();
@@ -2411,6 +2489,8 @@ native_end() {
     a_str("Lbase_sp:"); a_nl();
     a_line(".quad 0");
     a_str("Lstack_top:"); a_nl();
+    a_line(".quad 0");
+    a_str("Lstack_low:"); a_nl();
     a_line(".quad 0");
     a_line(".globl _nh_globals");
     a_line(".globl _nh_globals_size");
