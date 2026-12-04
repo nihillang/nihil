@@ -12,8 +12,38 @@ before v2.0.
   stack and registers of every task waiting. Each task has its own protected calls. `tests/stage1/tasks`,
   `tasks_gc` (a value only on a waiting task's stack, while the others collect: it crashed without the scan),
   `tasks_protect` and `tasks_many`
-  - *Why:* the first step to a server that answers many connections in one process: the next one is the network
-    letting the other tasks run while a connection waits
+  - *Why:* the first step to a server that answers many connections in one process
+- With tasks, the network waits in the task that calls it (SPEC §29): `accept`, `receive`, `read`, `send`,
+  `respond` and the HTTP client wait for their descriptor while the others run, and with no task ready the program
+  waits in `poll` (`ppoll` on Linux on ARM64) for all of them and the first `... ms` to end. `receive` gives up
+  after 15 s without data, as `accept`'s deadline does without tasks. `tests/stage1/tasks_net`: a client that
+  sends half its request and waits does not hold a fast one (it hung for good before)
+  - *Why:* a server that answers each connection in a task: 200 requests that each wait 100 ms, 50 at a time,
+    took 0.55 s (20 s answered one at a time)
+- Four faults a review found, each with a test that failed before: a large `send` to a client that does not read
+  held every task (`tasks_send_big`; it now sends in pieces, with the socket not blocking, and macOS needed that
+  because it ignores `MSG_DONTWAIT` there); two tasks woken by one descriptor, the second one's `accept` or read
+  waited in place (`tasks_accept_two`; it looks again before the call); a connection closed while a task waited
+  on it could give that wait to a new connection with the same number (`tasks_close_wait`; closing wakes it); and
+  a chain of tasks that each make the next one never freed their stacks (`tasks_chain`; a new task frees them).
+  A new task's C stack leaves 256 bytes above it: a variadic C call (`fcntl`) read past its top
+- A second review: `send` goes out in pieces of 2 KiB with `MSG_DONTWAIT` (no `O_NONBLOCK` turned on and off:
+  two sends on one socket, or a socket shared by workers, could leave it in the other mode), with one deadline
+  that starts again only when a piece goes out; closing a descriptor also cancels the tasks it woke that have not
+  run yet, and they do not touch the number again (`respond` does not close it twice); an `accept` whose port was
+  closed gives `_` (`tests/stage1/tasks_close_ready`: it accepted on a new port with the same number)
+- A third review: after a `send` that took nothing (`EAGAIN`) the task waits again instead of trying at once, and
+  the deadline is looked at before every try. Documented (§29): on macOS a connection opened before `workers()`
+  and written by more than one worker may make a `send` wait in place
+- Tests for what the reviews fixed: `tasks_respond_close` (a `respond` cancelled by a close does not close the
+  number again, which a new connection has: it closed it before the second review), `tasks_send_deadline` (a
+  client that never reads: `respond` gives `false` 15 s after the last piece went out, and the others run
+  meanwhile) and `workers_send_shared` (two workers send on one connection opened before `workers()`: every
+  byte of both arrives; any other byte is counted apart)
+- A fourth review: the 15 s are looked at after every wait, before the send, so a task that runs again only after
+  they ended gives up instead of sending and starting them again (`workers_send_late`: another task held the
+  process past them while the client began to read; `respond` gave `true` before); `EINTR` counts as `EAGAIN`.
+  `tasks_respond_close` also says the new connection has the closed number
 
 A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
 what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.

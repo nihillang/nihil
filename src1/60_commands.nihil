@@ -755,6 +755,7 @@ spawn_call(k = 0, base = 0, np = 0) {
     over = op_jmp();
     patch_to_here(entry);
     last_target = size_code;
+    call_prelude("__nihil_task_begin", 0);
     op_call_method(k);
     call_prelude("__nihil_task_end", 0);
     patch_here(over);

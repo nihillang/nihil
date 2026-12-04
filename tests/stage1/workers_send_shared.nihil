@@ -1,0 +1,37 @@
+// two workers sending on one connection opened before workers() (SPEC §29, §24): with tasks, each
+// sends in pieces as the other side takes them, and every byte of both arrives
+PORT = 47337;
+N = 4 << 20;                                     // each: more than a socket takes at once
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+c? = "127.0.0.1".connect(PORT);
+s? = port.accept();
+client = c || -1;
+server = s || -1;
+
+send_all(w = 0) {
+    ch = "a";
+    w == 3 { ch = "b"; }
+    ok = server.send(ch.repeat(N));
+    !ok { >> "worker " + $w + ": send failed\n"; }
+}
+
+read_all() {
+    ... 1000;                                    // both senders find the socket full first
+    a = 0;
+    b = 0;
+    other = 0;
+    * a + b + other < 2 * N {
+        piece? = client.read();
+        piece == _ { >> "closed after " + $(a + b + other) + " bytes\n"; :: 1; }
+        p = piece || "";
+        i = 0;
+        * i < #p { p[i] == 'a' { a = a + 1; } || p[i] == 'b' { b = b + 1; } || { other = other + 1; } i = i + 1; }
+    }
+    >> "a: " + $a + ", b: " + $b + ", other: " + $other + "\n";
+}
+
+w = 3.workers();
+w == 1 { & read_all(); }
+w > 1 { & send_all(w); }

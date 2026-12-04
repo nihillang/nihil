@@ -1,0 +1,10 @@
+// every task makes the next one and ends (SPEC §29): their stacks go back as they go, so a chain
+// longer than the tasks that can exist at once (65,536) runs to its end
+count = 0;
+chain(n = 0) {
+    count = count + 1;
+    n > 0 { & chain(n - 1); }
+}
+& chain(70000);
+* count < 70001 { ... 1; }
+>> $count + "\n";

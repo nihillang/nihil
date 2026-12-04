@@ -1,0 +1,42 @@
+// a send whose task runs again only after its 15 s ended (SPEC §29): another task held the process
+// past the deadline while the client began to read, so the socket is ready by then; the send gives
+// up (respond: false) instead of sending and starting its 15 s again. The client is another process
+@ "std:time.nihil";
+N = 8 << 20;                                     // more than a socket takes at once
+srv? = 47338.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+c? = "127.0.0.1".connect(47338);
+s? = port.accept();
+client = c || -1;
+server = s || -1;
+
+answer() {
+    ok = server.respond(200, "text/plain", "x".repeat(N));
+    ok { >> "respond: true\n"; } || { >> "respond: false\n"; }
+}
+
+hog() {
+    ... 200;                                     // answer fills the socket and waits
+    t0 = now_ms();
+    * now_ms() - t0 < 16500 { }                  // holds the process past answer's 15 s
+}
+
+read_all() {
+    ... 2000;                                    // then reads: the socket has room again
+    piece? = client.read();
+    * piece != _ { piece = client.read(); }
+}
+
+w = 2.workers();
+w == 1 {
+    client.close();
+    & answer();
+    & hog();
+}
+w == 2 {
+    server.close();
+    & read_all();
+    ... 19000;                                   // the process that called workers() keeps a copy of
+    :: 0;                                        // both ends: no end comes, so this worker stops here
+}
