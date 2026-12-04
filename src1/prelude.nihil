@@ -3109,8 +3109,15 @@ __nihil_unchunk(b = "") {
 // the headers, a blank line and the body, put back together when it came in chunks), or _ if the
 // URL is not http://… or the server does not answer. resp.http_status(), resp.http_header(name)
 // and resp.http_body() read it.
+// a piece of a request or response line has no line break: a URL, method or type with "\r" or
+// "\n" in it (from input the program passed on) would add headers of its own
+__nihil_http_clean(t = "") {
+    : !t.has("\r") && !t.has("\n");
+}
+
 __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
     !url.lower().starts_with("http://") { : _; }
+    !__nihil_http_clean(url) || !__nihil_http_clean(method) || !__nihil_http_clean(content_type) { : _; }
     __rest = url.slice(7);
     __slash? = __rest.find("/");
     __hostport = __rest.slice(0, __slash || #__rest);
@@ -3158,6 +3165,7 @@ __nihil_i_read(fd = 0) {
 // the body as it is, without chunks. _ if the URL is not http://… or the server does not answer.
 __nihil_s_http_open(url = "", method = "GET", content_type = "", body = "") {
     !url.lower().starts_with("http://") { : _; }
+    !__nihil_http_clean(url) || !__nihil_http_clean(method) || !__nihil_http_clean(content_type) { : _; }
     __rest = url.slice(7);
     __slash? = __rest.find("/");
     __hostport = __rest.slice(0, __slash || #__rest);
@@ -3224,15 +3232,23 @@ __nihil_http_length(h = "") {
     : __l.slice(__a, __e || #__l).int() || 0;
 }
 
-// c.receive() → STRING?: a whole HTTP request, the headers and, after them, a body of
-// Content-Length bytes; _ if the connection closed before sending anything
-__nihil_i_receive(fd = 0) {
+// c.receive(ms) → STRING?: a whole HTTP request, the headers and, after them, a body of
+// Content-Length bytes; _ if the connection closed before sending anything, or if the whole
+// request did not arrive within ms (15 s). accept's read deadline bounds each read; this one bounds
+// them all, so a client that sends a byte now and then cannot hold a one-request-at-a-time server
+__nihil_i_receive(fd = 0, ms = 15000) {
+    __until = __nihil_now_ms() + ms;
     __buf = __nihil_bytes(65536);                    // doubles when full; __n bytes used
     __n = 0;
     __end = -1;                                      // where the body starts, once known
     __want = 0;                                      // the request's whole length, once known
     * true {
-        __s = __nihil_net_read(fd, 65536, 15000);          // (tasks: at most 15 s, as accept's deadline)
+        __left = __until - __nihil_now_ms();
+        __left <= 0 { : _; }
+        __left > 15000 { __left = 15000; }
+        __s = __nihil_net_read(fd, 65536, __left);         // (tasks: at most 15 s, as accept's deadline, and
+        #__s == 0 && __nihil_now_ms() >= __until { : _; }   // never past the whole request's; the
+                                                            // scheduler wakes it at the deadline, not after)
         #__s == 0 {
             __n == 0 { : _; }
             : __nihil_sub(__buf, 0, __n);
@@ -3254,6 +3270,7 @@ __nihil_i_receive(fd = 0) {
         }
         __end >= 0 && __n >= __want { : __nihil_sub(__buf, 0, __n); }
         __n > 16777216 { : __nihil_sub(__buf, 0, __n); }   // 16 MiB: enough for a request
+        __nihil_now_ms() > __until { : _; }
     }
     : __nihil_sub(__buf, 0, __n);
 }
@@ -3271,9 +3288,10 @@ __nihil_http_reason(status = 0) {
 }
 
 // c.respond(status, content type, body) → BOOL: the whole HTTP response, then closes;
-// false if the client went away. No Access-Control-Allow-Origin: a page of another site must
+// false if the client went away, or if the type has a line break (it would add headers). No Access-Control-Allow-Origin: a page of another site must
 // not read what a local server answers (the browser reaches it through an SSH tunnel too)
 __nihil_i_respond(fd = 0, status = 200, content_type = "", body = "") {
+    !__nihil_http_clean(content_type) { __nihil_net_close(fd); : false; }
     __r = __nihil_net_send(fd, "HTTP/1.1 " + $status + " " + __nihil_http_reason(status) + "\r\nContent-Type: " + content_type
         + "\r\nContent-Length: " + $#body + "\r\nConnection: close\r\n\r\n" + body);
     __r != -2 { __nihil_net_close(fd); }             // (-2: another task closed it already)

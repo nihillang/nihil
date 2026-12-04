@@ -1,0 +1,7 @@
+slow client: true
+next: /next
+bad type sent: false
+client exit: 0
+/next: HTTP/1.1 200 OK
+/bad: (closed, nothing sent)
+true true true true

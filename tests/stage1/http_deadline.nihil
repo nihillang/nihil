@@ -1,0 +1,41 @@
+// a server that serves one request at a time (SPEC §23): a client that sends a byte now and then
+// gets _ from receive(ms) when its deadline passes, and the next client is answered; a line break in
+// a response's type or a request's URL, method or type is refused (it would add headers)
+outfile = "/tmp/nihil_http_deadline.out";
+outfile.remove();
+port = 18900;
+s? = port.listen();
+* s == _ && port < 18999 { port = port + 1; s = port.listen(); }
+srv = s || -1;
+client? = ["python3", "tests/data/http_drip_client.py", $port, outfile].start("", "", "");
+
+// 1: the slow client, given 1 s for its whole request
+a? = srv.accept();
+c1 = a || -1;
+r1? = c1.receive(1000);
+>> "slow client: " + $(r1 == _) + "\n";
+c1.close();
+
+// 2: the next one is answered
+b? = srv.accept();
+c2 = b || -1;
+r2? = c2.receive();
+>> "next: " + (r2 || "").http_path() + "\n";
+c2.respond(200, "text/plain", "ok");
+
+// 3: a type with a line break is not sent
+d? = srv.accept();
+c3 = d || -1;
+r3? = c3.receive();
+>> "bad type sent: " + $c3.respond(200, "text/plain\r\nSet-Cookie: x=1", "no") + "\n";
+
+>> "client exit: " + $((client || 0).wait()) + "\n";
+>> (@? outfile) || "no output\n";
+
+// the client side refuses the same, before connecting: srv still listens but no longer accepts,
+// so a request that went out would wait for an answer that never comes
+>> ("http://127.0.0.1:" + $port + "/a\r\nX-Evil: 1").http_get() == _; >> " ";
+>> ("http://127.0.0.1:" + $port + "/").http_request("GET\r\nX: 1", "", "") == _; >> " ";
+>> ("http://127.0.0.1:" + $port + "/").http_post("text/plain\nX: 1", "b") == _; >> " ";
+>> ("http://127.0.0.1:" + $port + "/").http_open("GET", "a\rb", "") == _; >> "\n";
+srv.close();
