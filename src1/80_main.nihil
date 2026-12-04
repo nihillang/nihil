@@ -222,6 +222,7 @@ one_pass() {
     init_lexer();
     next_token();
     * tok_type != T_END { command(); }
+    uses_tasks { call_prelude("__nihil_tasks_finish", 0); }   // the program's end waits for its tasks (SPEC §29)
 
     put_frame(pos_frame, (max_slots * 8 + 15) & -16);
     op_zero(R_DI);                         // xor edi, edi

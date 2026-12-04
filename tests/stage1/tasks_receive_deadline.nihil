@@ -1,0 +1,28 @@
+// receive(ms) in a task (SPEC §23, §29): a client that sends half its request and waits gets _ once
+// the whole request's deadline passes, not after the 15 s a task waits for each piece
+@ "std:time.nihil";
+PORT = 47339;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+
+serve() {
+    c? = port.accept();
+    conn = c || -1;
+    t0 = now_ms();
+    r? = conn.receive(500);
+    took = now_ms() - t0;
+    >> "receive: " + $(r == _) + ", within 3 s: " + $(took >= 400 && took < 3000) + "\n";
+    conn.close();
+}
+
+client() {
+    c? = "127.0.0.1".connect(PORT);
+    conn = c || -1;
+    conn.send("GET /slow HTTP/1.1\r\n");         // half a request
+    ... 4000;
+    conn.close();
+}
+
+& serve();
+& client();

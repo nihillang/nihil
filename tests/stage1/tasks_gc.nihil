@@ -1,0 +1,26 @@
+// tasks and the collector (SPEC §29): what a task made lives only on its own stack while it waits,
+// and the others make garbage and collect meanwhile; it is all there when it runs again
+PAIR = @[a: STRING(60); b: STRING(60)];
+build(w = 0) {
+    mine = [PAIR() ; 500];
+    i = 0;
+    * i < 500 { mine[i] = PAIR("a" + $i + "x".repeat((i * w) % 23), "b" + $(i * w)); i = i + 1; }
+    round = 0;
+    * round < 20 {
+        ... 0;
+        junk = ["" ; 2000];
+        j = 0;
+        * j < 2000 { junk[j] = "junk " + $(j * w) + " " + $round; j = j + 1; }
+        round = round + 1;
+    }
+    ok = true;
+    i = 0;
+    * i < 500 {
+        mine[i].a != "a" + $i + "x".repeat((i * w) % 23) || mine[i].b != "b" + $(i * w) { ok = false; }
+        i = i + 1;
+    }
+    >> "task " + $w + " " + $ok + "\n";
+}
+& build(1);
+& build(2);
+& build(3);

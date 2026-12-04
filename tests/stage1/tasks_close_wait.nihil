@@ -1,0 +1,28 @@
+// a connection closed while a task waits on it (SPEC §29): the task wakes as at the end, and does not
+// read what a new connection, which may get the same number, sends
+PORT = 47333;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+first = -1;
+
+reader() {
+    piece? = first.read();
+    >> "reader: " + (piece || "(closed)") + "\n";
+}
+
+closer() {
+    ... 50;
+    first.close();
+    c2? = "127.0.0.1".connect(PORT);             // a new connection: its number may be the one closed
+    s2? = port.accept();
+    (c2 || -1).send("not for the reader");
+    ... 50;
+    >> "closer: done\n";
+}
+
+c1? = "127.0.0.1".connect(PORT);
+s1? = port.accept();
+first = s1 || -1;
+& reader();
+& closer();

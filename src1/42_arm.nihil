@@ -2311,6 +2311,45 @@ native_start() {
     a_line("stp x25, x26, [x0, #48]");
     a_line("stp x27, x28, [x0, #64]");
     a_line("ret");
+    // nh_task_switch(from, to) (SPEC §29, native.nihil): x19 … x30, sp, Lbase_sp and Lstack_top into
+    // the entry from, then those of to: it returns in the task that called it when it last ran
+    a_str("_nh_task_switch:"); a_nl();
+    a_line("stp x19, x20, [x0]");
+    a_line("stp x21, x22, [x0, #16]");
+    a_line("stp x23, x24, [x0, #32]");
+    a_line("stp x25, x26, [x0, #48]");
+    a_line("stp x27, x28, [x0, #64]");
+    a_line("stp x29, x30, [x0, #80]");
+    a_line("mov x16, sp");
+    a_line("str x16, [x0, #96]");
+    a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();
+    a_ins("ldr x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
+    a_line("str x17, [x0, #104]");
+    a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
+    a_ins("ldr x17, [x16, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("str x17, [x0, #112]");
+    a_line("ldp x19, x20, [x1]");
+    a_line("ldp x21, x22, [x1, #16]");
+    a_line("ldp x23, x24, [x1, #32]");
+    a_line("ldp x25, x26, [x1, #48]");
+    a_line("ldp x27, x28, [x1, #64]");
+    a_line("ldp x29, x30, [x1, #80]");
+    a_line("ldr x16, [x1, #96]");
+    a_line("mov sp, x16");
+    a_line("ldr x17, [x1, #104]");
+    a_ins("adrp x16, "); a_hi("Lbase_sp"); a_nl();
+    a_ins("str x17, [x16, "); a_lo("Lbase_sp"); a_str("]"); a_nl();
+    a_line("ldr x17, [x1, #112]");
+    a_ins("adrp x16, "); a_hi("Lstack_top"); a_nl();
+    a_ins("str x17, [x16, "); a_lo("Lstack_top"); a_str("]"); a_nl();
+    a_line("mov x0, #0");
+    a_line("ret");
+    // a new task's first switch lands here: where it starts is in x19
+    a_str("Ltask_boot:"); a_nl();
+    a_line("br x19");
+    a_str("_nh_task_boot_at:"); a_nl();
+    a_line("adr x0, Ltask_boot");
+    a_line("ret");
     // nh_resume(record, sp): back where a protected call resumes, after a runtime error in it
     // (native.nihil: x28, x29, where, x19 … x26 as the call had them), with rax and rdx 0
     a_line(".globl _nh_resume");

@@ -2990,12 +2990,28 @@ __nihil_i_listen_all(port = 0) {
 
 // srv.accept() → INT?: the next connection (waits for it), or _ if the port failed
 __nihil_i_accept(fd = 0) {
+    __nihil_net_wait(fd, 1, -1) != 1 { : _; }        // (tasks: the others run until one comes; closed: _)
     __c = __nihil_accept(fd);
     __c < 0 { : _; }
     : __c;
 }
 
 __nihil_i_close(fd = 0) {
+    __nihil_net_close(fd);
+}
+
+// closes fd; with tasks, a task still waiting for it wakes as at the end (its read gives "", its send
+// fails), before the number can be given to another connection (SPEC §29)
+__nihil_net_close(fd = 0) {
+    __j = 0;
+    * __j < #__nihil_tk_state {                     // waiting for it, or woken by it and not run yet
+        (__nihil_tk_state[__j] == 5 || __nihil_tk_state[__j] == 1) && __nihil_tk_fd[__j] == fd && __j != __nihil_tk_me {
+            __nihil_tk_state[__j] = 1;
+            __nihil_tk_got[__j] = -1;               // closed: it does not touch the number again
+            __nihil_tk_fd[__j] = -1;
+        }
+        __j = __j + 1;
+    }
     __nihil_fd_close(fd);
 }
 
@@ -3057,7 +3073,7 @@ __nihil_read_all(fd = 0) {
     __buf = __nihil_bytes(65536);
     __n = 0;
     * true {
-        __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+        __s = __nihil_net_read(fd, 65536, -1);
         #__s == 0 { : __nihil_sub(__buf, 0, __n); }
         __n + #__s > #__buf {
             __more = __nihil_bytes(#__buf * 2 + #__s);
@@ -3099,21 +3115,6 @@ __nihil_http_clean(t = "") {
     : !t.has("\r") && !t.has("\n");
 }
 
-// the monotonic clock in milliseconds (clock_gettime): receive's deadline
-__nihil_mono_ms() {
-    __b = " ".repeat(16);                            // struct timespec: seconds, nanoseconds
-    __nihil_syscall([228, 1, __nihil_addr(__b)]);
-    __s = 0;
-    __ns = 0;
-    __k = 7;
-    * __k >= 0 {
-        __s = __s * 256 + __b[__k];
-        __ns = __ns * 256 + __b[8 + __k];
-        __k = __k - 1;
-    }
-    : __s * 1000 + __ns / 1000000;
-}
-
 __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
     !url.lower().starts_with("http://") { : _; }
     !__nihil_http_clean(url) || !__nihil_http_clean(method) || !__nihil_http_clean(content_type) { : _; }
@@ -3137,9 +3138,9 @@ __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
     __req = method + " " + __path + " HTTP/1.1\r\nHost: " + __hostport + "\r\nUser-Agent: nihil\r\nAccept: */*\r\nConnection: close\r\n";
     #content_type > 0 { __req = __req + "Content-Type: " + content_type + "\r\n"; }
     #body > 0 || method == "POST" || method == "PUT" { __req = __req + "Content-Length: " + $#body + "\r\n"; }
-    __nihil_fd_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
+    __nihil_net_send(__fd, __req + "\r\n" + body) != 0 { __nihil_net_close(__fd); : _; }
     __r = __nihil_read_all(__fd);
-    __nihil_fd_close(__fd);
+    __nihil_net_close(__fd);
     #__r == 0 { : _; }
     __h? = __r.find("\r\n\r\n");
     __h == _ { : __r; }
@@ -3153,7 +3154,7 @@ __nihil_s_http_request(url = "", method = "GET", content_type = "", body = "") {
 // c.read() → STRING?: the next piece the other side sent (as much as arrived, up to 64 KiB;
 // it waits for one), or _ when the other side closed. For answers that come little by little.
 __nihil_i_read(fd = 0) {
-    __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+    __s = __nihil_net_read(fd, 65536, -1);
     #__s == 0 { : _; }
     : __s;
 }
@@ -3185,15 +3186,15 @@ __nihil_s_http_open(url = "", method = "GET", content_type = "", body = "") {
     __req = method + " " + __path + " HTTP/1.0\r\nHost: " + __hostport + "\r\nUser-Agent: nihil\r\nAccept: */*\r\n";
     #content_type > 0 { __req = __req + "Content-Type: " + content_type + "\r\n"; }
     #body > 0 || method == "POST" || method == "PUT" { __req = __req + "Content-Length: " + $#body + "\r\n"; }
-    __nihil_fd_send(__fd, __req + "\r\n" + body) != 0 { __nihil_fd_close(__fd); : _; }
+    __nihil_net_send(__fd, __req + "\r\n" + body) != 0 { __nihil_net_close(__fd); : _; }
     // the headers, one byte at a time: nothing of the body is read here
     __seen = 0;                                      // how much of "\r\n\r\n" was just seen
     __n = 0;
     * __seen < 4 {
-        __b = __nihil_str_at(__nihil_fd_read(__fd, 1));
-        #__b == 0 { __nihil_fd_close(__fd); : _; }
+        __b = __nihil_net_read(__fd, 1, -1);
+        #__b == 0 { __nihil_net_close(__fd); : _; }
         __n = __n + 1;
-        __n > 65536 { __nihil_fd_close(__fd); : _; }
+        __n > 65536 { __nihil_net_close(__fd); : _; }
         __ch = __b[0];
         (__seen % 2 == 0 && __ch == 13) || (__seen % 2 == 1 && __ch == 10) { __seen = __seen + 1; } || { __seen = 0; __ch == 13 { __seen = 1; } }
     }
@@ -3218,7 +3219,7 @@ __nihil_s_http_status(s = "") {
 
 // c.send(text) → BOOL: all of text was sent (false: the client went away)
 __nihil_i_send(fd = 0, t = "") {
-    : __nihil_fd_send(fd, t) == 0;
+    : __nihil_net_send(fd, t) == 0;
 }
 
 // the Content-Length of the headers h (0 without one)
@@ -3236,13 +3237,17 @@ __nihil_http_length(h = "") {
 // request did not arrive within ms (15 s). accept's read deadline bounds each read; this one bounds
 // them all, so a client that sends a byte now and then cannot hold a one-request-at-a-time server
 __nihil_i_receive(fd = 0, ms = 15000) {
-    __until = __nihil_mono_ms() + ms;
+    __until = __nihil_now_ms() + ms;
     __buf = __nihil_bytes(65536);                    // doubles when full; __n bytes used
     __n = 0;
     __end = -1;                                      // where the body starts, once known
     __want = 0;                                      // the request's whole length, once known
     * true {
-        __s = __nihil_str_at(__nihil_fd_read(fd, 65536));
+        __left = __until - __nihil_now_ms();
+        __left < 0 { : _; }
+        __left > 15000 { __left = 15000; }
+        __s = __nihil_net_read(fd, 65536, __left);         // (tasks: at most 15 s, as accept's deadline, and
+        #__s == 0 && __nihil_now_ms() > __until { : _; }    // never past the whole request's)
         #__s == 0 {
             __n == 0 { : _; }
             : __nihil_sub(__buf, 0, __n);
@@ -3264,7 +3269,7 @@ __nihil_i_receive(fd = 0, ms = 15000) {
         }
         __end >= 0 && __n >= __want { : __nihil_sub(__buf, 0, __n); }
         __n > 16777216 { : __nihil_sub(__buf, 0, __n); }   // 16 MiB: enough for a request
-        __nihil_mono_ms() > __until { : _; }
+        __nihil_now_ms() > __until { : _; }
     }
     : __nihil_sub(__buf, 0, __n);
 }
@@ -3285,11 +3290,11 @@ __nihil_http_reason(status = 0) {
 // false if the client went away, or if the type has a line break (it would add headers). No Access-Control-Allow-Origin: a page of another site must
 // not read what a local server answers (the browser reaches it through an SSH tunnel too)
 __nihil_i_respond(fd = 0, status = 200, content_type = "", body = "") {
-    !__nihil_http_clean(content_type) { __nihil_fd_close(fd); : false; }
-    __ok = __nihil_fd_send(fd, "HTTP/1.1 " + $status + " " + __nihil_http_reason(status) + "\r\nContent-Type: " + content_type
-        + "\r\nContent-Length: " + $#body + "\r\nConnection: close\r\n\r\n" + body) == 0;
-    __nihil_fd_close(fd);
-    : __ok;
+    !__nihil_http_clean(content_type) { __nihil_net_close(fd); : false; }
+    __r = __nihil_net_send(fd, "HTTP/1.1 " + $status + " " + __nihil_http_reason(status) + "\r\nContent-Type: " + content_type
+        + "\r\nContent-Length: " + $#body + "\r\nConnection: close\r\n\r\n" + body);
+    __r != -2 { __nihil_net_close(fd); }             // (-2: another task closed it already)
+    : __r == 0;
 }
 
 // the first line of a request: "GET /plano/293?mes=1 HTTP/1.1"
@@ -3719,4 +3724,308 @@ __nihil_i_wait(p = 0) {
 // p.kill() → BOOL: the process was told to stop at once (SIGKILL)
 __nihil_i_kill(p = 0) {
     : __nihil_syscall([62, p / 65536, 9]) == 0;
+}
+
+// ---- workers (SPEC §24): the same program in n processes ---------------------------------
+// n.workers() → INT: from here on the program runs in n processes, forked from this one (what it
+// has loaded is theirs too, and a port it opened is shared: each accept goes to one of them). In
+// each it gives its number, 1 … n. This process stays behind and does not return: it starts again
+// a worker that ends with an error or a signal (not before it has lived 1 s), and ends with 0 when
+// every worker has ended with 0. n <= 0 gives 0 and starts nothing.
+// It waits for each worker by its pid, never for "any child": a collection's marking child
+// (a fork of the collector) is waited for by the collector itself.
+__nihil_i_workers(n = 0) {
+    n <= 0 { : 0; }
+    __me = __nihil_syscall([39]);                                         // getpid
+    __pids = [-1 ; n + 1];                                                // > 0 runs, 0 ended well, -1 to start
+    __age = [10 ; n + 1];                                                 // tenths of a second since it started
+    __st = __nihil_bytes(8);
+    * true {
+        __left = 0;
+        __k = 1;
+        * __k <= n {
+            __p = __pids[__k];
+            __p > 0 {
+                __r = __nihil_syscall([61, __p, __nihil_addr(__st), 1, 0]);   // wait4(pid, WNOHANG)
+                __r == __p {
+                    __nihil_exit_code(__nihil_u32_at(__st, 0)) == 0 { __pids[__k] = 0; } || { __pids[__k] = -1; }
+                }
+                || __r < 0 && __r != -4 { __pids[__k] = -1; }                 // lost (ECHILD): start it again
+            }
+            __pids[__k] == -1 && __age[__k] >= 10 {
+                ... 0;                                                    // the output so far goes out first
+                __c = __nihil_syscall([1057]);                            // fork (the runtime's: no collection shared)
+                __c == 0 { __nihil_worker_begin(__me); : __k; }
+                __c > 0 { __pids[__k] = __c; }
+                || { !>> "nihil: could not start worker " + $__k + " (fork failed); again in 1 s\n"; }
+                __age[__k] = 0;
+            }
+            __age[__k] = __age[__k] + 1;
+            __pids[__k] != 0 { __left = __left + 1; }
+            __k = __k + 1;
+        }
+        __left == 0 { :: 0; }
+        ... 100;
+    }
+    : 0;
+}
+
+// in a new worker: it ends with the process that started it (Linux: PR_SET_PDEATHSIG, SIGTERM;
+// macOS has no such call, and a worker outlives a parent killed alone)
+__nihil_worker_begin(parent = 0) {
+    __nihil_klock_fd >= 0 { __nihil_syscall([3, __nihil_klock_fd]); }   // flock holds per open file, and the fork
+    __nihil_klock_fd = -1;                                                // shares it: a worker opens its own lock
+    __nihil_klock_of = "";
+    __nihil_klock_held = false;
+    __nihil_syscall([157, 1, 15, 0, 0, 0]) == 0 && __nihil_syscall([110]) != parent {
+        :: 1;                                                             // the parent ended before the call
+    }
+}
+
+// ---- tasks (SPEC §29): & name(…) --------------------------------------------------------------
+// A task runs until it waits (... ms, or the network: accept, receive, read, send); then the next
+// one that is ready runs. Task 0 is the program. By number (the runtime's, which makes the stacks and
+// switches, rt_syscall 1058 … 1060): __nihil_tk_state 0 none, 1 ready, 2 waiting until
+// __nihil_tk_until (ms, monotonic), 3 ended, 4 the program at its end, waiting for the others, 5
+// waiting for the descriptor __nihil_tk_fd to be ready for __nihil_tk_ev (poll's POLLIN 1, POLLOUT 4),
+// until __nihil_tk_until (-1: no limit); __nihil_tk_got is then 1 (ready) or 0 (the time came first).
+// With no task ready the program waits in poll, for the descriptors and the first time to come. A
+// task that ended has its stack freed by the next one that runs again (not on the stack let go of).
+__nihil_tk_state = [0 ; 1];
+__nihil_tk_until = [0 ; 1];
+__nihil_tk_fd = [0 ; 1];
+__nihil_tk_ev = [0 ; 1];
+__nihil_tk_got = [0 ; 1];
+__nihil_tk_me = 0;
+__nihil_tk_alive = 0;                     // tasks made and not ended, besides the program
+__nihil_tk_done = [0 ; 1];                // ended, stacks still to free
+__nihil_tk_ndone = 0;
+
+__nihil_now_ms() {
+    __b = __nihil_bytes(16);
+    __nihil_syscall([228, 1, __nihil_addr(__b)]);                         // clock_gettime(CLOCK_MONOTONIC)
+    __a = __nihil_addr(__b);
+    : __nihil_peek(__a) * 1000 + __nihil_peek(__a + 8) / 1000000;
+}
+
+// a new array of n INTs with a's at the start
+__nihil_tk_grown(a = [0], n = 0) {
+    __b = [0 ; n];
+    __j = 0;
+    * __j < #a { __b[__j] = a[__j]; __j = __j + 1; }
+    : __b;
+}
+
+// & name(…): the arguments (n bytes at at), copied to a new stack; the task starts at entry
+__nihil_task_spawn(at = 0, n = 0, entry = 0) {
+    __i = __nihil_syscall([1058, at, n, entry]);
+    __i >= #__nihil_tk_state {
+        __c = 2 * (__i + 1);
+        __nihil_tk_state = __nihil_tk_grown(__nihil_tk_state, __c);
+        __nihil_tk_until = __nihil_tk_grown(__nihil_tk_until, __c);
+        __nihil_tk_fd = __nihil_tk_grown(__nihil_tk_fd, __c);
+        __nihil_tk_ev = __nihil_tk_grown(__nihil_tk_ev, __c);
+        __nihil_tk_got = __nihil_tk_grown(__nihil_tk_got, __c);
+    }
+    __nihil_tk_state[0] == 0 { __nihil_tk_state[0] = 1; }                // the program, the first time
+    __nihil_tk_state[__i] = 1;
+    __nihil_tk_alive = __nihil_tk_alive + 1;
+}
+
+// a task starts (before its method): the stacks of those that ended go back now, also when every
+// task makes the next one and ends (none would come back to free them)
+__nihil_task_begin() {
+    __nihil_task_free_done();
+}
+
+// the task's method returned: it ends, and another one runs (this call does not return)
+__nihil_task_end() {
+    __nihil_tk_state[__nihil_tk_me] = 3;
+    __nihil_tk_alive = __nihil_tk_alive - 1;
+    __nihil_tk_alive == 0 && __nihil_tk_state[0] == 4 { __nihil_tk_state[0] = 1; }
+    __nihil_tk_ndone == #__nihil_tk_done { __nihil_tk_done = __nihil_tk_grown(__nihil_tk_done, 2 * #__nihil_tk_done); }
+    __nihil_tk_done[__nihil_tk_ndone] = __nihil_tk_me;
+    __nihil_tk_ndone = __nihil_tk_ndone + 1;
+    __nihil_task_next();
+}
+
+// ... ms: this task waits ms milliseconds (0: the others ready run first); the others run meanwhile
+__nihil_task_sleep(ms = 0) {
+    __nihil_tk_alive == 0 && __nihil_tk_me == 0 { ... ms; :; }          // no task: as without them
+    ... 0;                                                                // what was written goes out first
+    __nihil_tk_state[__nihil_tk_me] = 2;
+    __nihil_tk_until[__nihil_tk_me] = __nihil_now_ms() + ms;
+    __nihil_task_next();
+}
+
+// the network (SPEC §23, §29): with tasks, this task waits until fd is ready for ev (POLLIN 1,
+// POLLOUT 4), until the time until (ms, monotonic; -1: no limit), and the others run meanwhile → 1
+// ready, 0 the time came first, -1 another task closed fd (then this one must not touch the number,
+// which may already be another connection's). Without tasks: 1 at once (the call that follows waits)
+__nihil_net_wait_until(fd = 0, ev = 0, until = -1) {
+    __nihil_tk_alive == 0 && __nihil_tk_me == 0 { : 1; }
+    __me = __nihil_tk_me;
+    * true {
+        __nihil_tk_state[__me] = 5;
+        __nihil_tk_fd[__me] = fd;
+        __nihil_tk_ev[__me] = ev;
+        __nihil_tk_got[__me] = 0;
+        __nihil_tk_until[__me] = until;
+        __nihil_task_next();
+        __g = __nihil_tk_got[__me];
+        __nihil_tk_fd[__me] = -1;
+        __g != 1 { : __g; }                                          // the time came (0), or fd was closed (-1)
+        __nihil_fd_ready(fd, ev) { : 1; }                            // still ready: another task did not take it
+    }
+    : 0;
+}
+
+// the same, at most limit ms from now (-1: no limit)
+__nihil_net_wait(fd = 0, ev = 0, limit = -1) {
+    __until = -1;
+    limit >= 0 && !(__nihil_tk_alive == 0 && __nihil_tk_me == 0) { __until = __nihil_now_ms() + limit; }
+    : __nihil_net_wait_until(fd, ev, __until);
+}
+
+// fd ready for ev now (poll with no wait): ready, closed or failed (the call then says which)
+__nihil_fd_ready(fd = 0, ev = 0) {
+    __b = __nihil_bytes(8);
+    __nihil_poke(__b, 0, fd & 255);
+    __nihil_poke(__b, 1, (fd >> 8) & 255);
+    __nihil_poke(__b, 2, (fd >> 16) & 255);
+    __nihil_poke(__b, 4, ev);
+    : __nihil_syscall([7, __nihil_addr(__b), 1, 0]) > 0;
+}
+
+// what one read of fd gives (a STRING, "" at the end); with tasks, it waits first (at most limit
+// ms, -1: no limit; past it, "" as at the end)
+__nihil_net_read(fd = 0, n = 0, limit = -1) {
+    __nihil_net_wait(fd, 1, limit) != 1 { : ""; }
+    : __nihil_str_at(__nihil_fd_read(fd, n));
+}
+
+// sends all of t → 0, -1 if the other side went away or took nothing for 15 s, -2 if another task
+// closed fd meanwhile (the caller must not close it again). With tasks it waits in its task: pieces
+// of 2 KiB (what POLLOUT promises is free, SO_SNDLOWAT: macOS may wait in a larger send even with
+// MSG_DONTWAIT), each when fd takes it; the 15 s start again when a piece goes out, and are looked at
+// after every wait, before the send (a task may run again only after they ended). macOS still waits in
+// place when another process filled the socket (workers sharing a connection, SPEC §29)
+__nihil_net_send(fd = 0, t = "") {
+    __nihil_tk_alive == 0 && __nihil_tk_me == 0 { : __nihil_fd_send(fd, t); }
+    __a = __nihil_addr(t);
+    __o = 0;
+    __until = __nihil_now_ms() + 15000;
+    __full = false;                                                   // the last try took nothing (EAGAIN)
+    * __o < #t {
+        __full || !__nihil_fd_ready(fd, 4) {                          // (after EAGAIN: the others run first)
+            __w = __nihil_net_wait_until(fd, 4, __until);
+            __w == -1 { : -2; }                                       // (closed: before the deadline)
+            __w == 0 { : -1; }
+        }
+        __nihil_now_ms() > __until { : -1; }                          // 15 s and nothing went out
+        __k = #t - __o;
+        __k > 2048 { __k = 2048; }
+        __r = __nihil_syscall([44, fd, __a + __o, __k, 0x4040, 0, 0]);   // MSG_DONTWAIT | MSG_NOSIGNAL
+        __r == -4 { __r = -11; }                                      // EINTR: as EAGAIN, wait and look again
+        __r < 0 && __r != -11 { : -1; }                               // gone
+        __full = __r == -11;
+        __r > 0 {
+            __o = __o + __r;
+            __until = __nihil_now_ms() + 15000;
+        }
+    }
+    : 0;
+}
+
+// the program's end: it waits until every task has ended
+__nihil_tasks_finish() {
+    __nihil_tk_alive == 0 { :; }
+    __nihil_tk_state[0] = 4;
+    __nihil_task_next();
+}
+
+// the tasks waiting for a descriptor: poll for them, at most timeout ms (-1: until one is ready);
+// those ready become ready. → how many wait for one
+__nihil_task_poll(timeout = 0) {
+    __n = #__nihil_tk_state;
+    __nf = 0;
+    __j = 0;
+    * __j < __n { __nihil_tk_state[__j] == 5 { __nf = __nf + 1; } __j = __j + 1; }
+    __nf == 0 { : 0; }
+    __b = __nihil_bytes(8 * __nf);                                        // struct pollfd: fd, events, revents
+    __a = __nihil_addr(__b);
+    __who = [0 ; __nf];
+    __k = 0;
+    __j = 0;
+    * __j < __n {
+        __nihil_tk_state[__j] == 5 {
+            __nihil_poke(__b, 8 * __k, __nihil_tk_fd[__j] & 255);
+            __nihil_poke(__b, 8 * __k + 1, (__nihil_tk_fd[__j] >> 8) & 255);
+            __nihil_poke(__b, 8 * __k + 2, (__nihil_tk_fd[__j] >> 16) & 255);
+            __nihil_poke(__b, 8 * __k + 4, __nihil_tk_ev[__j]);
+            __who[__k] = __j;
+            __k = __k + 1;
+        }
+        __j = __j + 1;
+    }
+    __r = __nihil_syscall([7, __a, __nf, timeout]);                       // poll
+    __r < 0 && __r != -4 { __nihil_fail_rt("poll failed (" + $(-__r) + ")"); }   // (EINTR: the caller looks again)
+    __r > 0 {
+        __k = 0;
+        * __k < __nf {
+            __nihil_u32_at(__b, 8 * __k + 4) >> 16 != 0 {                  // revents: ready, or closed or failed
+                __nihil_tk_state[__who[__k]] = 1;                         // (a read or send then says which)
+                __nihil_tk_got[__who[__k]] = 1;
+            }
+            __k = __k + 1;
+        }
+    }
+    : __nf;
+}
+
+// the next task ready after this one runs (this one too, when it is the only one); with none ready,
+// the program waits in poll for the descriptors and the first time to come. → when this task runs again
+__nihil_task_next() {
+    * true {
+        __nf = __nihil_task_poll(0);                                      // the descriptors ready now
+        __now = __nihil_now_ms();
+        __n = #__nihil_tk_state;
+        __soonest = -1;
+        __k = 1;
+        * __k <= __n {
+            __j = (__nihil_tk_me + __k) % __n;
+            __s = __nihil_tk_state[__j];
+            (__s == 2 || __s == 5 && __nihil_tk_until[__j] >= 0) && __nihil_tk_until[__j] <= __now {
+                __nihil_tk_state[__j] = 1;                                // its time came (a descriptor: got 0)
+                __s = 1;
+            }
+            __s == 1 {
+                __j != __nihil_tk_me {
+                    __nihil_tk_me = __j;
+                    __nihil_syscall([1059, __j]);
+                    __nihil_task_free_done();                             // back: this task runs again
+                }
+                :;
+            }
+            (__s == 2 || __s == 5 && __nihil_tk_until[__j] >= 0) && (__soonest < 0 || __nihil_tk_until[__j] < __soonest) {
+                __soonest = __nihil_tk_until[__j];
+            }
+            __k = __k + 1;
+        }
+        __soonest < 0 && __nf == 0 { __nihil_fail_rt("every task waits, and none can go on"); }
+        __wait = -1;
+        __soonest >= 0 { __wait = __soonest - __now; }
+        ... 0;                                                            // what was written goes out first
+        __nf > 0 { __nihil_task_poll(__wait); } || { ... __wait; }
+    }
+}
+
+// the stacks of the tasks that ended, now that none of them runs
+__nihil_task_free_done() {
+    * __nihil_tk_ndone > 0 {
+        __nihil_tk_ndone = __nihil_tk_ndone - 1;
+        __i = __nihil_tk_done[__nihil_tk_ndone];
+        __nihil_syscall([1060, __i]);
+        __nihil_tk_state[__i] = 0;
+    }
 }

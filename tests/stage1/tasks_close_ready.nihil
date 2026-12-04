@@ -1,0 +1,45 @@
+// closing a connection whose task was already woken by it, before that task ran (SPEC §29): the task
+// does not read from a new connection that got the same number, nor accept on a new port that did
+PORT = 47334;
+srv? = PORT.listen();
+srv == _ { !>> "port taken\n"; :: 1; }
+port = srv || -1;
+go = false;
+first = -1;
+lis = -1;
+
+closer() {
+    * !go { ... 0; }                             // runs before the reader in each round
+    first.close();                               // the reader was woken by data on it and has not run
+    c2? = "127.0.0.1".connect(PORT);             // its number may be the one closed
+    s2? = port.accept();
+    (s2 || -1).send("not for the reader");
+    ... 50;
+    lis.close();                                 // a port a task waits to accept on
+    other? = (PORT + 1).listen();                // a new port: its number may be the one closed
+    knock? = "127.0.0.1".connect(PORT + 1);
+    ... 50;
+    >> "closer: done\n";
+}
+
+reader() {
+    piece? = first.read();
+    >> "reader: " + (piece || "(closed)") + "\n";
+}
+
+acceptor() {
+    c? = lis.accept();
+    >> "acceptor: " + $(c == _) + "\n";
+}
+
+c1? = "127.0.0.1".connect(PORT);
+s1? = port.accept();
+first = s1 || -1;
+l? = (PORT + 2).listen();
+lis = l || -1;
+& closer();
+& reader();
+& acceptor();
+... 0;                                           // each task runs once: the reader and the acceptor wait
+(c1 || -1).send("for the reader");               // the reader is woken by it, the closer runs first
+go = true;

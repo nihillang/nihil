@@ -6,8 +6,70 @@ before v2.0.
 
 ## Unreleased
 
+- Tasks (SPEC §29): `& name(…);` runs a method alongside the program, on a stack of its own; `... ms` lets the
+  others run while it waits, and the program's end waits for them. The scheduler is prelude code; the runtime
+  makes the stacks and switches (x86-64: one stack; ARM64: two, `x28` and `sp`), and the collector scans the
+  stack and registers of every task waiting. Each task has its own protected calls. `tests/stage1/tasks`,
+  `tasks_gc` (a value only on a waiting task's stack, while the others collect: it crashed without the scan),
+  `tasks_protect` and `tasks_many`
+  - *Why:* the first step to a server that answers many connections in one process
+- With tasks, the network waits in the task that calls it (SPEC §29): `accept`, `receive`, `read`, `send`,
+  `respond` and the HTTP client wait for their descriptor while the others run, and with no task ready the program
+  waits in `poll` (`ppoll` on Linux on ARM64) for all of them and the first `... ms` to end. `receive` gives up
+  after 15 s without data, as `accept`'s deadline does without tasks. `tests/stage1/tasks_net`: a client that
+  sends half its request and waits does not hold a fast one (it hung for good before)
+  - *Why:* a server that answers each connection in a task: 200 requests that each wait 100 ms, 50 at a time,
+    took 0.55 s (20 s answered one at a time)
+- Four faults a review found, each with a test that failed before: a large `send` to a client that does not read
+  held every task (`tasks_send_big`; it now sends in pieces, with the socket not blocking, and macOS needed that
+  because it ignores `MSG_DONTWAIT` there); two tasks woken by one descriptor, the second one's `accept` or read
+  waited in place (`tasks_accept_two`; it looks again before the call); a connection closed while a task waited
+  on it could give that wait to a new connection with the same number (`tasks_close_wait`; closing wakes it); and
+  a chain of tasks that each make the next one never freed their stacks (`tasks_chain`; a new task frees them).
+  A new task's C stack leaves 256 bytes above it: a variadic C call (`fcntl`) read past its top
+- A second review: `send` goes out in pieces of 2 KiB with `MSG_DONTWAIT` (no `O_NONBLOCK` turned on and off:
+  two sends on one socket, or a socket shared by workers, could leave it in the other mode), with one deadline
+  that starts again only when a piece goes out; closing a descriptor also cancels the tasks it woke that have not
+  run yet, and they do not touch the number again (`respond` does not close it twice); an `accept` whose port was
+  closed gives `_` (`tests/stage1/tasks_close_ready`: it accepted on a new port with the same number)
+- A third review: after a `send` that took nothing (`EAGAIN`) the task waits again instead of trying at once, and
+  the deadline is looked at before every try. Documented (§29): on macOS a connection opened before `workers()`
+  and written by more than one worker may make a `send` wait in place
+- Tests for what the reviews fixed: `tasks_respond_close` (a `respond` cancelled by a close does not close the
+  number again, which a new connection has: it closed it before the second review), `tasks_send_deadline` (a
+  client that never reads: `respond` gives `false` 15 s after the last piece went out, and the others run
+  meanwhile) and `workers_send_shared` (two workers send on one connection opened before `workers()`: every
+  byte of both arrives; any other byte is counted apart)
+- A fourth review: the 15 s are looked at after every wait, before the send, so a task that runs again only after
+  they ended gives up instead of sending and starting them again (`workers_send_late`: another task held the
+  process past them while the client began to read; `respond` gave `true` before); `EINTR` counts as `EAGAIN`.
+  `tasks_respond_close` also says the new connection has the closed number
+
+A server can answer several connections at once. `n.workers()` runs the rest of the program in `n` processes:
+what it loaded before is theirs too, and each connection on a port opened before is accepted by one of them.
+
+- `n.workers()` (SPEC §24): the rest of the program in `n` processes made with `fork`, each told its number
+  (`1 … n`). The process that called it stays behind: it starts again a worker that ends with an error or a
+  signal (with the same number, not before 1 s), and ends with 0 when every worker has ended with 0. On Linux
+  workers end with it (`PR_SET_PDEATHSIG`). `tests/stage1/workers` checks the numbers and a worker started
+  again; `tests/stage1/workers_gc` checks that each worker's heap stays whole while all of them collect
+  - *Why:* a server answered one connection at a time, so one slow request held every other one. Processes
+    give that with no change to the collector or the allocator, and use every core
+- The runtime has a fork of its own for the program (`rt_syscall` with `n = 1057`): a collection under way is
+  ended first, and on macOS and Linux on ARM64 the new process copies the collector's `used` and `marked` maps
+  into maps of its own
+  - *Why:* those maps are shared mappings (so a marking child can write them). After a plain `fork`, two heaps
+    that go their own ways marked in the same map, and a worker could free blocks it still used:
+    `workers_gc` failed that way under `NIHIL_GC_TORTURE=1` before
+- A worker opens its own lock file for writes by key (§20.5)
+  - *Why:* `flock` holds per open file, and a fork shares it: workers of a program that had written a table by
+    key before `workers()` did not wait for each other, and gave a number twice (`tests/stage1/workers_lock`)
+- `... 0` writes what was printed, as `... n` does, before it does not wait
+  - *Why:* the prelude flushes with it before a fork (`start`, `workers`); without it a worker wrote again what
+    its parent had printed before
 - `c.receive()` gives the whole request a deadline: 15 s, or `c.receive(ms)`. When it passes, the answer is `_`,
-  as for a client that closed, and the servers that close such a connection already go on to the next one.
+  as for a client that closed, and the servers that close such a connection already go on to the next one;
+  with tasks, a wait for the next piece ends there too.
   `tests/stage1/http_deadline` sends a request one byte every 0.2 s and checks that the next client is answered
   - *Why:* `accept` gives each read a deadline of 15 s, but a client that sent one byte every few seconds renewed
     it at every read, and held a server that serves one request at a time for as long as it kept sending

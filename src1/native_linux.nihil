@@ -50,6 +50,16 @@ __nihil_rt_sys(__n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
     __n == 262 { : __nihil_rt_stat(262, a1, a2, a3, a4); }                  // newfstatat
     __n == 8 { : __nihil_rt_k(62, a1, a2, a3); }                            // lseek
     __n == 9 { : __nihil_rt_k(222, a1, a2, a3, a4, a5, a6); }               // mmap
+    __n == 7 {                                                              // poll → ppoll (ms → timespec)
+        a3 < 0 { : __nihil_rt_k(73, a1, a2, 0, 0, 8); }
+        __ts = __nihil_c("calloc", 1, 16);
+        __nihil_poke8(__ts, a3 / 1000);
+        __nihil_poke8(__ts + 8, (a3 % 1000) * 1000000);
+        __r = __nihil_rt_k(73, a1, a2, __ts, 0, 8);
+        __nihil_c("free", __ts);
+        : __r;
+    }
+    __n == 10 { : __nihil_rt_k(226, a1, a2, a3); }                          // mprotect
     __n == 11 { : __nihil_rt_k(215, a1, a2); }                              // munmap
     __n == 13 { : __nihil_rt_k(134, a1, a2, a3, a4); }                      // rt_sigaction
     __n == 17 { : __nihil_rt_k(67, a1, a2, a3, a4); }                       // pread64
@@ -67,6 +77,8 @@ __nihil_rt_sys(__n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
     }
     __n == 35 { : __nihil_rt_k(101, a1, a2); }                              // nanosleep
     __n == 39 { : __nihil_rt_k(172); }                                      // getpid
+    __n == 110 { : __nihil_rt_k(173); }                                     // getppid
+    __n == 157 { : __nihil_rt_k(167, a1, a2, a3, a4, a5); }                 // prctl
     __n == 41 { : __nihil_rt_k(198, a1, a2, a3); }                          // socket
     __n == 42 { : __nihil_rt_k(203, a1, a2, a3); }                          // connect
     __n == 43 { : __nihil_rt_k(202, a1, a2, a3); }                          // accept

@@ -426,6 +426,17 @@ __nihil_gc_mark_all() {
     __nihil_gc_mark_range(__g, __g + __nihil_c("nh_globals_bytes"));
     __nihil_gc_mark_range(__nihil_peek(__nihil_gc_regs + 72), __nihil_c("nh_stack_top"));   // x28 …
     __nihil_prot != 0 { __nihil_gc_mark_range(__nihil_prot, __nihil_prot + 88 * __nihil_prot_depth); }
+    __i = 0;
+    * __i < __nihil_tk_n {                 // the tasks waiting (SPEC §29): their registers, stack, protections
+        __e = __nihil_tk + 256 * __i;
+        __i != __nihil_tk_cur && __nihil_peek(__e + 120) == 1 {
+            __nihil_gc_mark_range(__e, __e + 96);
+            __nihil_gc_mark_range(__nihil_peek(__e + 72), __nihil_peek(__e + 112));
+            __p = __nihil_peek(__e + 144);
+            __p != 0 { __nihil_gc_mark_range(__p, __p + 88 * __nihil_peek(__e + 152)); }
+        }
+        __i = __i + 1;
+    }
     * __nihil_gc_sn > 0 {
         __nihil_gc_sn = __nihil_gc_sn - 1;
         __nihil_gc_mark_block(__nihil_peek(__nihil_gc_stack + 8 * __nihil_gc_sn));
@@ -909,8 +920,113 @@ __nihil_rt_arg(x = 0, i = 0) {
 }
 
 __nihil_rt_syscall(x = 0) {
+    __n = __nihil_rt_arg(x, 0);
+    __n == 1057 { : __nihil_rt_fork(); }
+    __n == 1058 { : __nihil_rt_task_new(__nihil_rt_arg(x, 1), __nihil_rt_arg(x, 2), __nihil_rt_arg(x, 3)); }
+    __n == 1059 { : __nihil_rt_task_switch(__nihil_rt_arg(x, 1)); }
+    __n == 1060 { : __nihil_rt_task_free(__nihil_rt_arg(x, 1)); }
     : __nihil_rt_sys(__nihil_rt_arg(x, 0), __nihil_rt_arg(x, 1), __nihil_rt_arg(x, 2), __nihil_rt_arg(x, 3),
                      __nihil_rt_arg(x, 4), __nihil_rt_arg(x, 5), __nihil_rt_arg(x, 6));
+}
+
+// the program's own fork (__nihil_syscall([1057]): n.workers(), SPEC §24) → its pid, 0 in the child.
+// A marking child of the collector is waited for first (it is this process's, not the new one's),
+// and the new process gets maps of its own: `used` and `marked` are shared mappings (for the
+// marking child), and two heaps that go their own ways must not mark in the same map.
+__nihil_rt_fork() {
+    __nihil_rt_flush();
+    __nihil_gc_child != 0 { __nihil_gc_wait_at = 0; __nihil_gc_poll_child(); }   // waits for it
+    __pid = __nihil_rt_sys(57);
+    __pid == 0 {
+        __nihil_gc_used = __nihil_gc_map_copy(__nihil_gc_used);
+        __nihil_gc_marked = __nihil_gc_map_copy(__nihil_gc_marked);
+    }
+    : __pid;
+}
+
+// ---- tasks (SPEC §29): the prelude chooses which one runs; here, their stacks and the switch ----
+// An entry of __nihil_tk (256 bytes; task 0 is the program): what nh_task_switch keeps (x19 … x28,
+// x29, x30, sp, Lbase_sp, Lstack_top: 15 words), then 1 while alive, the stacks' region and its
+// length, and the task's protected calls (__nihil_prot, its depth, the error's text and length).
+// A task has two stacks: the program's (x28, of 8-byte slots) and the one C calls use (sp).
+__nihil_tk = 0;
+__nihil_tk_n = 0;
+__nihil_tk_cur = 0;
+__nihil_tk_len = (8 << 20) + (1 << 20) + 2 * 16384;   // a guard, sp's 1 MiB, a guard, x28's 8 MiB
+
+__nihil_rt_task_new(at = 0, n = 0, entry = 0) {
+    __nihil_tk == 0 {
+        __nihil_tk = __nihil_c("mmap", 0, 256 * 65536, 3, 0x1042, -1, 0);      // PRIVATE | ANON | NORESERVE
+        __nihil_tk == -1 { __nihil_gc_oom(); }
+        __nihil_poke8(__nihil_tk + 120, 1);
+        __nihil_tk_n = 1;
+        __nihil_tk_cur = 0;
+    }
+    __i = 1;
+    * __i < __nihil_tk_n && __nihil_peek(__nihil_tk + 256 * __i + 120) != 0 { __i = __i + 1; }
+    __i == __nihil_tk_n {
+        __i >= 65536 { __nihil_rt_failed("more than 65536 tasks at once"); }
+        __nihil_tk_n = __nihil_tk_n + 1;
+    }
+    __b = __nihil_c("mmap", 0, __nihil_tk_len, 3, 0x1042, -1, 0);
+    __b == -1 { __nihil_gc_oom(); }
+    __nihil_rt_sys(10, __b, 16384, 0);                                     // mprotect: the guards
+    __nihil_rt_sys(10, __b + 16384 + (1 << 20), 16384, 0);
+    __sp = __b + 16384 + (1 << 20) - 256;                                 // room above it: a C call may read its
+                                                                            // caller's area (a variadic's arguments)
+    __top = __b + __nihil_tk_len - 64;                                      // 64 bytes left above, as the program's
+    __x28 = __top - ((n + 7) & -8);
+    __nihil_c("memcpy", __x28, at, n);                                      // the arguments
+    __e = __nihil_tk + 256 * __i;
+    __nihil_c("memset", __e, 0, 256);
+    __nihil_poke8(__e, entry);                                              // x19: where it starts (nh_task_boot)
+    __nihil_poke8(__e + 64, __nihil_c("nh_globals_start"));                 // x27
+    __nihil_poke8(__e + 72, __x28);
+    __nihil_poke8(__e + 80, __x28);                                         // x29
+    __nihil_poke8(__e + 88, __nihil_c("nh_task_boot_at"));                  // x30
+    __nihil_poke8(__e + 96, __sp);
+    __nihil_poke8(__e + 104, __sp);                                         // Lbase_sp
+    __nihil_poke8(__e + 112, __top);                                        // Lstack_top
+    __nihil_poke8(__e + 120, 1);
+    __nihil_poke8(__e + 128, __b);
+    __nihil_poke8(__e + 136, __nihil_tk_len);
+    : __i;
+}
+
+__nihil_rt_task_switch(i = 0) {
+    i == __nihil_tk_cur { : 0; }
+    __from = __nihil_tk + 256 * __nihil_tk_cur;
+    __to = __nihil_tk + 256 * i;
+    __nihil_poke8(__from + 144, __nihil_prot);
+    __nihil_poke8(__from + 152, __nihil_prot_depth);
+    __nihil_poke8(__from + 160, __nihil_err_buf);
+    __nihil_poke8(__from + 168, __nihil_err_n);
+    __nihil_prot = __nihil_peek(__to + 144);
+    __nihil_prot_depth = __nihil_peek(__to + 152);
+    __nihil_err_buf = __nihil_peek(__to + 160);
+    __nihil_err_n = __nihil_peek(__to + 168);
+    __nihil_tk_cur = i;
+    __nihil_c("nh_task_switch", __from, __to);
+    : 0;
+}
+
+__nihil_rt_task_free(i = 0) {
+    __e = __nihil_tk + 256 * i;
+    __nihil_poke8(__e + 120, 0);
+    __nihil_rt_sys(11, __nihil_peek(__e + 128), __nihil_peek(__e + 136));
+    __nihil_peek(__e + 144) != 0 { __nihil_c("free", __nihil_peek(__e + 144)); }
+    __nihil_peek(__e + 160) != 0 { __nihil_c("free", __nihil_peek(__e + 160)); }
+    : 0;
+}
+
+// a new map with what m has (its header and the pages so far), and m let go of here
+__nihil_gc_map_copy(m = 0) {
+    __n = __nihil_gc_map_new();
+    __h = __nihil_gc_high;
+    __nihil_gc_marked_high > __h { __h = __nihil_gc_marked_high; }
+    __nihil_c("memcpy", __n, m, 4096 + ((__h << 16) >> 5));
+    __nihil_rt_sys(11, m, 4096 + (1 << 31));                              // munmap
+    : __n;
 }
 
 // ---- texts made from arrays, files, the network, the input ----
@@ -1148,8 +1264,8 @@ __nihil_rt_read_at(path = 0, offset = 0, want = 0) {
 }
 
 __nihil_rt_sleep(ms = 0) {
+    __nihil_rt_flush();                    // the output so far goes out first, also for 0 (before a fork)
     ms <= 0 { : 0; }
-    __nihil_rt_flush();
     __ts = __nihil_c("calloc", 1, 16);
     __nihil_poke8(__ts, ms / 1000);
     __nihil_poke8(__ts + 8, (ms % 1000) * 1000000);

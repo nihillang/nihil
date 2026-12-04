@@ -369,7 +369,7 @@ rows : r, i { r.qty > 0 { : i; } }            // an early return leaves the loop
 | `<<< x;` | Reads **one raw byte** into the INT `x`; gives `-1` at the end of input. |
 | `!>> expr;` | Like `>>`, but to **standard error**. It flushes standard output first, to keep the order on a terminal. |
 | `:: expr;` / `::;` | **Ends the program from anywhere**, including from inside methods, with exit code `expr` (an INT) or 0. Output is flushed first. |
-| `... expr;` | **Waits** `expr` milliseconds (an INT; `<= 0` does not wait). Output is flushed first, so what was written shows up before the pause. Uses `nanosleep` and resumes after a signal (stage 1). |
+| `... expr;` | **Waits** `expr` milliseconds (an INT; `<= 0` does not wait). Output is flushed first, also for `<= 0`, so what was written shows up before the pause. Uses `nanosleep` and resumes after a signal (stage 1). |
 | `@>> path, text;` | **Writes a file**: creates it or replaces its contents with the STRING `text` (stage 1). Atomic: the text goes to `path.nihil-tmp.PID` (`PID` = this process's id, so two programs replacing the same file never share a temporary), which is synced to disk (`fsync`) and renamed over `path`, so a crash leaves the old file or the new one, never a mix. A new file gets mode `0644` (minus the umask); a replaced file gets those permissions too. |
 | `@+>> path, text;` | **Appends** `text` to the file, creating it if needed, and syncs it to disk before going on (stage 1). |
 | `@[i]>> path, r;` | **Changes record `i`** of a table file in place, writing only that line (§20.4, stage 1). |
@@ -1524,7 +1524,7 @@ about 3.5 s and 160 MB.
 A port and a connection are INTs (the sockets), and the calls are made on them,
 like the library (§21). Failures follow the rest of the library: a call that can
 fail gives an optional (`_`) or a `BOOL`, never an error code. A server answers one
-connection at a time:
+connection at a time (many at once with tasks, §29, or workers, §24):
 
 ```text
 srv? = 8740.listen();                    // only 127.0.0.1; 8740.listen_all() opens it to the network
@@ -1649,17 +1649,49 @@ sorter.close_input();
 | `p.done()` | `INT?`: the exit code if it has finished (given once), `_` while it runs |
 | `p.wait()` | `INT`: waits for it to finish; its exit code (`-1` if it was already seen) |
 | `p.kill()` | `BOOL`: the process was told to stop at once |
+| `n.workers()` | `INT`: from here on the program runs in `n` processes; in each one, its number (`1 … n`). The process that called it does not return (below). `n <= 0` gives `0` and starts nothing |
 
 An exit code is the program's own, or `128 +` the signal that ended it (`137`
 for `kill`). The process's input is a pipe; a child that closes it does not stop
 this program. Nothing else leaks into the child: every other file it would
 inherit is closed first.
 
+**Workers.** `n.workers()` runs the rest of the program in `n` processes made with `fork`: what was
+loaded before the call is theirs too (the pages are shared until one of them writes), and so is a
+port opened before it, where each connection is accepted by one of them. A server that answers one
+connection at a time then answers `n` at once, on as many cores:
+
+```text
+srv? = 8740.listen();
+port = srv || -1;
+load_tables();                                   // once, before: every worker has them
+w = 4.workers();                                 // 1 … 4, each in its own process
+* true {
+    c? = port.accept();
+    …
+}
+```
+
+- Each worker has its own heap from then on: a global changed in one is not changed in the others,
+  so what they must share goes through files (a table written by key takes a lock, §20.5) or the network.
+- The process that called `workers()` stays behind and does not return: it starts again a worker
+  that ends with an exit code other than 0 or by a signal, with the same number (not before 1 s
+  after it last started), and ends with `0` once every worker has ended with `0`. It waits for each
+  worker by its pid, every 100 ms. A fork that fails is said on stderr and tried again a second later.
+- On Linux a worker ends (`SIGTERM`) when that process ends, even when only it was killed. macOS has
+  no such call: there a worker outlives a parent killed alone (Ctrl-C reaches them all).
+- What was written before the call goes out once, before the fork. Afterwards the workers write
+  to the same output, and their lines can interleave.
+- A collection under way is ended before each fork (its marking child waited for), and the new
+  process gets the collector's maps for itself: two heaps that go their own ways never mark in the
+  same map.
+
 **Implementation.** The runtime has one routine, `rt_syscall` (the kernel call
 with up to six arguments, for the prelude only); `openat`, `getdents64`,
 `newfstatat`, `mkdir`, `unlinkat`, `pread64`, `pipe2`, `fork`, `dup2`,
 `chdir`, `close_range`, `execve`, `wait4` and `kill` are prelude code on top of
-it. The IDE server (`ide/server.nihil`) is written with them and §23.
+it; so are `getppid` and `prctl` for workers, whose fork is the runtime's (`rt_syscall` with
+`n = 1057`), because it ends a collection under way first. The IDE server (`ide/server.nihil`) is written with them and §23.
 
 ## 25. Protected calls (v4.0)
 
@@ -1867,6 +1899,82 @@ room past the count stays zeroed, so the collector keeps nothing alive there.
 `v[i]` and `v[i] = x` check the index against the count, not the room. `#v`
 reads the count in place, and `xs : x { }` reads the items' address again on
 every turn, so the list can grow inside the loop.
+
+## 29. Tasks (v4.21)
+
+> v4.21: `tests/stage1/tasks*.nihil` define the behaviour.
+
+`& name(…);` starts a task: `name(…)` runs alongside the rest of the program, on a stack of its
+own. Tasks take turns in one process: one runs until it waits, and then the next one that is
+ready runs. A task waits with `... ms` (`... 0` lets the others run first) and on the network:
+`accept`, `receive`, `read`, `send`, `respond` and the HTTP client (§23) wait in the task that called
+them, and the others run meanwhile.
+
+```text
+work(name = "", ms = 0) {
+    i = 0;
+    * i < 3 { >> name + " " + $i + "\n"; ... ms; i = i + 1; }
+}
+& work("a", 30);
+& work("b", 50);
+>> "main\n";                           // main, a 0, b 0, a 1, b 1, a 2, b 2
+```
+
+- `&` goes before a call of a method by its name, with its arguments, as a command of its own
+  (`& v.m()` and a model's method are not taken yet). The arguments are worked out when the task is
+  made; what the method returns is dropped.
+- The program is task 0. Its end (the last command, not `:: n`) waits until every task has
+  ended. `:: n` ends the program at once, tasks and all.
+- The globals are the same for every task, and a task changes them between two waits without any
+  other task in the middle: there is one thread.
+- Each task has its own protected calls (§25): a runtime error in one goes to its own `?f()`, even
+  while another waits inside one. One not caught ends the program, as without tasks.
+- A task's stack has 8 MiB (the pages come when touched), with a guard page below it; at most
+  65,536 tasks at once. When a task ends its stack goes back to the system.
+- A server answers each connection in a task of its own, and a connection that is slow holds only
+  its task:
+
+  ```text
+  answer(c = 0) {
+      r? = c.receive();                 // waits in this task: the others go on
+      c.respond(200, "text/plain", "ok");
+  }
+  * true {
+      c? = port.accept();               // the others run until a connection comes
+      & answer(c || -1);
+  }
+  ```
+
+  With tasks, `receive` gives up after 15 s without data (as `accept`'s deadline does without
+  them) or when the whole request's deadline (§23) passes, and `send` after 15 s in which the other side takes nothing; a large `send` goes out in
+  pieces as the other side reads, and its task waits between them. Closing a connection wakes a
+  task waiting on it, as at the end (its `read` gives `_`), before its number can be given to
+  another connection; a task waiting to `accept` on a port that is closed gets `_`.
+- Still waiting in place, holding every task: reading and writing files, `connect` (on the machine
+  itself it is at once), `p.wait()` and `<<`. With workers (§24), each worker has its own tasks, and
+  an `accept` that another worker answered first waits in place for the next connection. A
+  connection opened before `workers()` and written by more than one worker may also make a `send`
+  wait in place on macOS (its kernel waits for room even with `MSG_DONTWAIT` once another process
+  filled it), and its 15 s do not end that wait; a connection accepted after the fork belongs to one
+  worker.
+
+**Implementation.** The scheduler is prelude code (`__nihil_task_*`: the tasks ready, those
+waiting until a time, those waiting for a descriptor, the program at its end). Before each read,
+send or accept, a task waits for its descriptor; with no task ready the program waits in `poll`
+(Linux on ARM64: `ppoll`) for every descriptor waited for and the first time to come. When a task
+runs again it looks at its descriptor once more (`poll` with no wait) before the call: another task
+woken by the same descriptor may have taken what was there. A `send` goes out in pieces of 2 KiB
+with `MSG_DONTWAIT`, each when the socket takes it (`POLLOUT` promises that much free,
+`SO_SNDLOWAT`; macOS may wait in a larger send even with `MSG_DONTWAIT`); after a try that took
+nothing (`EAGAIN`) the task waits again, letting the others run; its 15 s start again when a piece
+goes out, and are looked at after every wait, before the try (a task woken by its descriptor may run only after they ended); `EINTR` counts as `EAGAIN`. Closing a descriptor cancels the tasks waiting for it, and those woken by it that
+have not run yet: they do not touch the number again (`respond` does not close it a second time).
+A new task frees the stacks of those that ended before its method starts. The runtime makes a task's stack, copies the
+arguments to it, and switches (`rt_syscall` with `n` 1058 … 1060): on x86-64 the stack (`rsp`) and
+`rbx`, `rbp`, `r12`–`r15`; on ARM64 two stacks (the program's, `x28`, and the one C calls use,
+`sp`), `x19`–`x30`, `Lbase_sp` and `Lstack_top`. The collector also scans the stack and the
+registers of every task waiting. `& f(x);` compiles to the arguments pushed, a call that makes the
+task, and a jump over where the task starts: `call f`, then the task's end.
 
 ## Appendix A — What changed since v1.0, and why
 

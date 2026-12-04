@@ -923,6 +923,15 @@ json_skip_string:
 ; rt_syscall: rax = ARRAY of INT [n, a1 … a6] → rax = what the kernel gave (-errno on an
 ; error). For the prelude only (directories and processes are coming). Missing arguments are 0.
 rt_syscall:
+    mov rcx, [rax]
+    cmp rcx, 1057                   ; the program's own fork (n.workers(), SPEC §24)
+    je rt_fork
+    cmp rcx, 1058                   ; tasks (SPEC §29)
+    je rt_task_new
+    cmp rcx, 1059
+    je rt_task_switch
+    cmp rcx, 1060
+    je rt_task_free
     push rbx
     mov rbx, rax
     mov rcx, [rbx - 8]              ; how many: n and up to six arguments
@@ -954,6 +963,203 @@ rt_syscall:
     mov rax, [rbx]
     syscall
     pop rbx
+    ret
+
+; rt_fork (rt_syscall with n = 1057): a fork of the program → rax = its pid, 0 in the child. A
+; collection under way is ended first (its marking child waited for, its sweep done): the new process
+; then shares no map with this one, and has no marking child that is not its own.
+rt_fork:
+.again:
+    cmp qword [GC_CHILD], 0
+    jne .settle
+    cmp qword [GC_SWEEPING], 0
+    je .fork
+.settle:
+    mov rax, [GC_ALLOCATED]
+    mov [GC_THRESHOLD], rax         ; as when no page is left: gc_collect ends what is under way
+    call gc_collect
+    jmp .again
+.fork:
+    mov eax, 57                     ; sys_fork
+    syscall
+    ret
+
+; ---- tasks (SPEC §29): the prelude chooses which one runs; here, their stacks and the switch ----
+; rt_task_new ([1058, args, bytes, entry]) → rax = a new task's number: a stack of its own, with the
+; bytes at args copied to its top; the first switch to it lands at entry, with them on the stack.
+rt_task_new:
+    push rbx
+    mov rbx, rax
+    cmp qword [TASKS], 0
+    jne .table
+    mov eax, 9                      ; sys_mmap(0, the table, RW, PRIVATE | ANON | NORESERVE, -1, 0)
+    xor edi, edi
+    mov esi, TASKS_MAX * 64
+    mov edx, 3
+    mov r10d, 0x4022
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    cmp rax, -4096
+    jae .no_memory
+    mov [TASKS], rax
+    mov rax, [GC_STACK_TOP]         ; task 0: the program, on the stack it started with
+    test rax, rax
+    jnz .top
+    call gc_stack_top
+    mov [GC_STACK_TOP], rax
+.top:
+    mov rcx, [TASKS]
+    mov [rcx + 8], rax
+    mov qword [rcx + 56], 1
+    mov qword [TASK_N], 1
+    mov qword [TASK_CUR], 0
+.table:
+    mov ecx, 1                      ; an entry that is free again, else a new one
+.find:
+    cmp rcx, [TASK_N]
+    jae .new_entry
+    mov rdx, rcx
+    shl rdx, 6
+    add rdx, [TASKS]
+    cmp qword [rdx + 56], 0
+    je .found
+    inc rcx
+    jmp .find
+.new_entry:
+    cmp rcx, TASKS_MAX
+    jae .too_many
+    inc qword [TASK_N]
+.found:
+    push rcx
+    mov eax, 9                      ; the stack
+    xor edi, edi
+    mov esi, TASK_STACK
+    mov edx, 3
+    mov r10d, 0x4022
+    mov r8, -1
+    xor r9d, r9d
+    syscall
+    cmp rax, -4096
+    jae .no_memory
+    push rax
+    mov rdi, rax
+    mov esi, 4096
+    xor edx, edx
+    mov eax, 10                     ; sys_mprotect(its lowest page, PROT_NONE): a guard
+    syscall
+    pop rax
+    pop rcx
+    mov rdx, rcx
+    shl rdx, 6
+    add rdx, [TASKS]
+    mov [rdx + 16], rax
+    mov qword [rdx + 24], TASK_STACK
+    lea r8, [rax + TASK_STACK - 64] ; its top (64 bytes left above, as the program's)
+    mov [rdx + 8], r8
+    mov rsi, [rbx + 8]
+    mov r9, [rbx + 16]
+    add r9, 7
+    and r9, -8
+    sub r8, r9                      ; the arguments, copied there
+    mov rdi, r8
+.copy:
+    test r9, r9
+    jz .copied
+    mov rax, [rsi]
+    mov [rdi], rax
+    add rsi, 8
+    add rdi, 8
+    sub r9, 8
+    jmp .copy
+.copied:
+    mov rax, [rbx + 24]
+    mov [r8 - 8], rax               ; where the first switch returns to
+    lea rax, [r8 - 56]              ; and the six registers it takes back: 0
+    mov qword [rax], 0
+    mov qword [rax + 8], 0
+    mov qword [rax + 16], 0
+    mov qword [rax + 24], 0
+    mov qword [rax + 32], 0
+    mov qword [rax + 40], 0
+    mov [rdx], rax
+    mov qword [rdx + 32], 0
+    mov qword [rdx + 40], 0
+    mov qword [rdx + 48], 0
+    mov qword [rdx + 56], 1
+    mov rax, rcx
+    pop rbx
+    ret
+.no_memory:
+    lea rsi, [rel s_without_memory]
+    jmp rt_error
+.too_many:
+    lea rsi, [rel s_too_many_tasks]
+    jmp rt_error
+
+; rt_task_switch ([1059, n]): task n runs; this one waits here, and rax = 0 when it runs again.
+; Each task has its own protected calls (PROT_BASE, PROT_DEPTH, ERR_LEN) and stack top (GC_STACK_TOP).
+rt_task_switch:
+    mov rcx, [rax + 8]
+    cmp rcx, [TASK_CUR]
+    je .same
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rdx, [TASK_CUR]
+    shl rdx, 6
+    add rdx, [TASKS]
+    mov [rdx], rsp
+    mov rax, [PROT_BASE]
+    mov [rdx + 32], rax
+    mov rax, [PROT_DEPTH]
+    mov [rdx + 40], rax
+    mov rax, [ERR_LEN]
+    mov [rdx + 48], rax
+    mov [TASK_CUR], rcx
+    shl rcx, 6
+    add rcx, [TASKS]
+    mov rax, [rcx + 32]
+    mov [PROT_BASE], rax
+    mov rax, [rcx + 40]
+    mov [PROT_DEPTH], rax
+    mov rax, [rcx + 48]
+    mov [ERR_LEN], rax
+    mov rax, [rcx + 8]
+    mov [GC_STACK_TOP], rax
+    mov rsp, [rcx]
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+.same:
+    xor eax, eax
+    ret
+
+; rt_task_free ([1060, n]): the stack (and the protected calls' block) of task n, which has ended
+; and is not the one running, go back to the system; its entry is free again
+rt_task_free:
+    mov r8, [rax + 8]
+    shl r8, 6
+    add r8, [TASKS]
+    mov qword [r8 + 56], 0
+    mov eax, 11                     ; sys_munmap(stack, length)
+    mov rdi, [r8 + 16]
+    mov rsi, [r8 + 24]
+    syscall
+    mov rdi, [r8 + 32]
+    test rdi, rdi
+    jz .done
+    mov eax, 11
+    mov esi, 8192
+    syscall
+.done:
+    xor eax, eax
     ret
 
 ; rt_array_concat: rax = a, rcx = b (ARRAYs of one type) → a new ARRAY with
@@ -2287,6 +2493,28 @@ gc_mark:
     mov rsi, rsp                    ; the stack, with the registers pushed by gc_collect
     mov rdi, [GC_STACK_TOP]
     call gc_scan
+    cmp qword [TASKS], 0            ; the stacks of the tasks waiting (SPEC §29), with the
+    je .tasks_done                  ; registers they pushed when they stopped
+    xor ecx, ecx
+.task:
+    cmp rcx, [TASK_N]
+    jae .tasks_done
+    cmp rcx, [TASK_CUR]
+    je .task_next
+    mov rax, rcx
+    shl rax, 6
+    add rax, [TASKS]
+    cmp qword [rax + 56], 1
+    jne .task_next
+    push rcx
+    mov rsi, [rax]
+    mov rdi, [rax + 8]
+    call gc_scan
+    pop rcx
+.task_next:
+    inc rcx
+    jmp .task
+.tasks_done:
     mov rsi, GLOBALS
     mov rdi, [GC_DATA_END]
     call gc_scan
@@ -3544,11 +3772,11 @@ rt_error_absent:
 ; rt_sleep: rax = milliseconds (≤ 0: returns at once). Flushes the output first,
 ; so what was written shows up before the wait. Restarts after a signal.
 rt_sleep:
-    test rax, rax
-    jle .done
-    push rax
+    push rax                        ; the output so far goes out first, also for 0 (before a fork)
     call rt_flush
     pop rax
+    test rax, rax
+    jle .done
     sub rsp, 16                     ; struct timespec { seconds, nanoseconds }
     xor edx, edx
     mov ecx, 1000
@@ -4128,6 +4356,7 @@ s_size_negativo: db "negative array size", 0
 s_size_large:   db "array too large", 0
 s_without_memory:  db "out of memory", 0
 s_too_deep:   db "more than 64 protected calls inside each other", 0
+s_too_many_tasks: db "more than 65536 tasks at once", 0
 s_index:   db "index "
 s_index_len equ $ - s_index
 s_out:     db " out of bounds (size "
