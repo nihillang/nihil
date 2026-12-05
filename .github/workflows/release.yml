@@ -220,8 +220,14 @@ jobs:
           name: nihil-linux-arm64
           path: dist/out/
 
+  # every check of tests.yml (runtime-check, asm-check, seedcheck, gcstress, the ARM64 backends...)
+  # again for the commit being published: publish and nightly wait for it
+  checks:
+    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tests.yml
+
   publish:
-    needs: [linux, macos, linux-arm64]
+    needs: [linux, macos, linux-arm64, checks]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -267,7 +273,7 @@ jobs:
             artifacts/*
 
   nightly:
-    needs: [linux, macos, linux-arm64]
+    needs: [linux, macos, linux-arm64, checks]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
