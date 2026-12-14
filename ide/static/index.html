@@ -424,7 +424,7 @@ dialog::backdrop { background: rgba(0,0,0,.5); }
 if (!window.CodeMirror || !window.Terminal || !CodeMirror.defineSimpleMode) {
   document.body.innerHTML = '<p style="padding:24px;font:15px system-ui;color:#ef6b6b">The Nihil IDE could not load its editor or terminal libraries ' +
     '(CodeMirror ' + (window.CodeMirror ? 'ok' : 'missing') + ', xterm.js ' + (window.Terminal ? 'ok' : 'missing') +
-    '). This browser needs internet access to cdnjs.cloudflare.com and cdn.jsdelivr.net.</p>';
+    '). They are served from ide/static (codemirror-*.js, xterm-*.js): check that those files are there.</p>';
   throw new Error('libraries missing');
 }
 // ---------------------------------------------------------------- Nihil syntax

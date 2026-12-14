@@ -1648,6 +1648,7 @@ sorter.close_input();
 |---|---|
 | `path.list()` | `ARRAY of STRING?`: the names in the directory, sorted, without `.` and `..`; `_` if it cannot be opened |
 | `path.is_dir()`, `path.is_file()` | `BOOL` |
+| `path.is_link()` | `BOOL`: `path` itself is a symbolic link; `is_dir` and `is_file` follow links, this does not |
 | `path.make_dir()` | `BOOL`: the directory exists at the end (the missing ones above it are made too) |
 | `path.remove()` | `BOOL`: the file was removed |
 | `path.size()` | `INT?`: the size of the file in bytes |
