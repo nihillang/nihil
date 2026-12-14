@@ -6,6 +6,13 @@ before v2.0.
 
 ## Unreleased
 
+- `path.is_link()` (SPEC §24): `path` itself is a symbolic link (`newfstatat` with `AT_SYMLINK_NOFOLLOW`;
+  `is_dir` and `is_file` follow links). `tests/stage1/is_link`
+  - *Why:* the IDE checked paths only as text (no `..`), so a link inside a project reached files outside it;
+    it now refuses any path with a link in it
+- The IDE serves CodeMirror and xterm from `ide/static` (#106); its message when they do not load said to reach
+  the CDNs, and now names those files
+
 ## v4.21.0
 
 A server can answer many connections at once. `& name(…);` runs a method as a task, alongside the rest of the

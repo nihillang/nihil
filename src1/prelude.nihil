@@ -3487,6 +3487,15 @@ __nihil_s_is_file(s = "") {
     : __nihil_mode(s) == 0x8000;
 }
 
+// path.is_link() → BOOL: path itself is a symbolic link (not followed, unlike is_dir and is_file)
+__nihil_s_is_link(s = "") {
+    !__nihil_path_ok(s) { : false; }
+    __p = s + "\0";
+    __b = __nihil_bytes(144);                                            // struct stat
+    __nihil_syscall([262, -100, __nihil_addr(__p), __nihil_addr(__b), 0x100]) < 0 { : false; }   // newfstatat, AT_SYMLINK_NOFOLLOW
+    : (__nihil_u32_at(__b, 24) & 0xF000) == 0xA000;
+}
+
 // path.make_dir() → BOOL: the directory exists at the end (the missing ones above are made too)
 __nihil_s_make_dir(s = "") {
     !__nihil_path_ok(s) { : false; }
