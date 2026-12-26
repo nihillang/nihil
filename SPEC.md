@@ -1685,6 +1685,56 @@ does every page open in that browser. A server that answers only its own pages s
 
 A page of another site cannot read the secret, because no answer allows another origin.
 
+**Datagrams (UDP)** (stage 1, Unreleased (v4.22)). A UDP socket is an INT too, and an address is an INT:
+the IPv4 address shifted 16 bits left, or the port (`ip << 16 | port`), so two addresses compare with
+`==` and an address is a MAP key. A datagram is a STRING of any bytes (the 0 too), from 0 to 65 507 of
+them, and arrives whole or not at all:
+
+```text
+s? = 9000.udp_open();                      // 127.0.0.1:9000; 0.udp_open() takes a free port
+sock = s || -1;
+* true {
+    d? = sock.udp_receive(50);             // the next datagram, or _ after 50 ms with none
+    d != _ {
+        from = sock.udp_origin() || 0;     // who sent it
+        sock.udp_send(from, d || "");      // the echo: false if it did not go out, and it never waits
+    }
+}
+to = "127.0.0.1".udp_addr(9000) || 0;      // resolved once: then only INTs
+```
+
+| Call | Result |
+|---|---|
+| `port.udp_open()`, `port.udp_open_all()` | `INT?`: a UDP socket bound to `127.0.0.1:port` (`udp_open_all`: every address, the network reaches it), or `_` if the port is taken or not 0 … 65 535; `0.udp_open()` takes a free port |
+| `sock.udp_port()` | `INT?`: the port the socket is bound to (the one the system picked for `0.udp_open()`), or `_` |
+| `host.udp_addr(port)` | `INT?`: the address of `host:port`, the host as `connect` takes it (an IPv4 address, `"localhost"` or a name in `/etc/hosts`); `_` if the host is unknown or the port is not 1 … 65 535 |
+| `addr.udp_addr_text()` | `"127.0.0.1:9000"` |
+| `sock.udp_send(addr, data)` | `BOOL`: the datagram `data` went out whole to `addr`; `false` if it did not (the system's queue is full, it is larger than 65 507 bytes, no route, a bad address or socket). It never waits |
+| `sock.udp_receive(ms)` | `STRING?`: the next datagram, exact (its bytes and its length), or `_` if none came within `ms` milliseconds (never sooner: the deadline is rounded up to the next whole ms). `0` (or no argument) looks and comes back at once; below 0 waits with no limit |
+| `sock.udp_origin()` | `INT?`: the address that sent the datagram the last `udp_receive` on this socket gave; `_` if that gave `_` |
+| `sock.close()` | closes it, as a connection, and forgets its origin; a task waiting in `udp_receive` on it gets `_` |
+
+- A failure is `_` or `false`, never a runtime error. A datagram to a port nobody has goes out (`true`):
+  what the other machine answers (ICMP) does not reach the socket, which goes on serving the others.
+- The socket takes 256 KiB of datagrams waiting to be read (`SO_RCVBUF`; Linux may give more), and
+  what does not fit is dropped by the system, as UDP does: a program that sends many at once waits
+  for answers between rounds.
+- `udp_receive` with `ms` other than 0 first writes out what was printed. With tasks (§29) it waits in
+  the task that called it, and the others run; `udp_origin` right after it is the origin of that
+  datagram, since no other task runs between the two.
+- `udp_open` and `udp_receive` belong to the process: a socket opened before `workers()` (§24) and used
+  by more than one of them is not specified.
+
+The methods are prelude code (`src1/udp.nihil`) on the system's calls (`socket` with `SOCK_DGRAM`, `bind`,
+`setsockopt`, `getsockname`, `sendto` and `recvfrom` with `MSG_DONTWAIT`, `poll`), put after the prelude
+only in a program that calls a method whose name starts with `udp_`: a program without them compiles
+to the same bytes as before. Any `.udp_…` turns it on, a method of the program's own models too (`p.udp_x()`):
+that program then gets the UDP code as well (left out where no call reaches it), and its `close` also
+forgets the socket's origin. Below it is the layer of each system: Linux on x86-64 calls the kernel as
+it is (`src1/udp_linux.nihil`), Linux on ARM64 (`-native-linux`) as well, with `getsockname`'s number of its
+own (`src1/udp_native_linux.nihil`), and macOS (`-native`) calls its C library, whose `sockaddr_in` begins
+with a length byte (`src1/udp_mac.nihil`). `tests/stage1/udp_*` and `tests/stage1/errors/udp_*`.
+
 ## 24. Directories and processes (stage 1)
 
 Paths are STRINGs, and a command is an ARRAY of STRING (the program and its
@@ -1981,8 +2031,8 @@ every turn, so the list can grow inside the loop.
 `& name(…);` starts a task: `name(…)` runs alongside the rest of the program, on a stack of its
 own. Tasks take turns in one process: one runs until it waits, and then the next one that is
 ready runs. A task waits with `... ms` (`... 0` lets the others run first) and on the network:
-`accept`, `receive`, `read`, `send`, `respond` and the HTTP client (§23) wait in the task that called
-them, and the others run meanwhile.
+`accept`, `receive`, `read`, `send`, `respond`, the HTTP client and `udp_receive` (§23) wait in the task
+that called them, and the others run meanwhile.
 
 ```text
 work(name = "", ms = 0) {
@@ -2098,6 +2148,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
 | **Unreleased (v4.22):** FLOAT arguments in `d0` … `d7` and FLOAT results (`__nihil_cf`, `__nihil_chfa`) in the calls by name (§16) | The system's graphics and math functions take and return doubles (`atan2`, `sqrt`, `CGSize`, `CGRect`), and a FLOAT went in an `x` register, where they do not look. The two kinds are counted apart, as AAPCS64 says, so a struct of doubles is its fields in order |
 | **Unreleased (v4.22):** `__nihil_poke_f32`, `__nihil_peek_f32`, `__nihil_poke4`, `__nihil_peek4`: 4 bytes at an address (§16) | The GPU reads its vertices and uniforms as 32-bit floats and integers, and memory was written 8 bytes (`__nihil_poke8`) or one byte at a time: a float32 could only be made by rounding a double's bits by hand, in INTs. The hardware converts in one instruction (`fcvt`), rounding as IEEE-754 says, so the conversion is the machine's and not the program's. Named as the other `__nihil_*` of memory, until the calls to the system get a syntax of their own |
+| **Unreleased (v4.22):** UDP: `udp_open`, `udp_open_all`, `udp_port`, `udp_addr`, `udp_addr_text`, `udp_send`, `udp_receive`, `udp_origin` (§23) | A game server and its clients talk in datagrams: a lost one is not waited for, as TCP waits, and one socket serves every client. The language had only TCP, and a program could not reach `sendto` and `recvfrom` (`__nihil_c` is the native compiler's alone). An address is an INT, resolved once, so the origin of a datagram is compared and kept in a MAP with no text; failures are `_` and `false`, as the rest of §23. Put in only for a program that calls them, so the others keep their bytes |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

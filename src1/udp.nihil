@@ -1,0 +1,162 @@
+// =============================================================================
+// udp.nihil — UDP datagrams (SPEC §23), put after the prelude only in a program that calls a
+// method whose name starts with udp_ (75_include.nihil: uses_udp), so a program without them
+// compiles to the same bytes as before. It speaks Linux on x86-64, as the prelude does:
+// __nihil_udp_sys(n, a1 … a6) is the layer of the target put after this text (udp_linux.nihil,
+// udp_mac.nihil, udp_native_linux.nihil), for socket 41, sendto 44, recvfrom 45, bind 49,
+// getsockname 51 and setsockopt 54; the others go to __nihil_syscall.
+// An address is an INT: the IPv4 address shifted 16 bits left, or the port (ip << 16 | port).
+// =============================================================================
+
+__nihil_udp_buf = "";                     // what recvfrom writes: 64 KiB, made at the first receive
+__nihil_udp_sa = "";                      // a sockaddr_in (0 … 15) and its length (16 … 19), for recvfrom
+__nihil_udp_from = [0 ; 1];               // the origin of the last datagram of each socket, + 1 (0: none)
+
+// Linux's sockaddr_in for ip:port (u16 family, u16 port and u32 address, both big-endian)
+__nihil_udp_sa_of(ip = 0, port = 0) {
+    __b = __nihil_bytes(16);
+    __nihil_poke(__b, 0, 2);                                     // AF_INET
+    __nihil_poke(__b, 2, (port >> 8) & 255);
+    __nihil_poke(__b, 3, port & 255);
+    __nihil_poke(__b, 4, (ip >> 24) & 255);
+    __nihil_poke(__b, 5, (ip >> 16) & 255);
+    __nihil_poke(__b, 6, (ip >> 8) & 255);
+    __nihil_poke(__b, 7, ip & 255);
+    : __b;
+}
+
+// the origin of socket fd's last datagram (addr + 1; 0: none)
+__nihil_udp_set_from(fd = 0, v = 0) {
+    fd < 0 { :; }
+    fd >= #__nihil_udp_from {
+        v == 0 { :; }
+        __nihil_udp_from = __nihil_tk_grown(__nihil_udp_from, 2 * fd + 2);
+    }
+    __nihil_udp_from[fd] = v;
+}
+
+// a UDP socket bound to ip:port (port 0: one the system picks) → the socket, or -1. Not blocking
+// (SOCK_NONBLOCK on Linux; on macOS each call says MSG_DONTWAIT), closed on exec, with 256 KiB
+// for what arrives and what leaves (a burst from many clients; macOS refuses a datagram larger
+// than its send buffer, 9 KiB unless asked)
+__nihil_udp_open(port = 0, ip = 0) {
+    port < 0 || port > 65535 { : -1; }
+    __fd = __nihil_udp_sys(41, 2, 2 | 0x80000 | 0x800, 0, 0, 0, 0);    // AF_INET, SOCK_DGRAM
+    __fd < 0 { : -1; }
+    __v = __nihil_bytes(8);
+    __nihil_poke(__v, 2, 4);                                     // 262144
+    __nihil_udp_sys(54, __fd, 1, 8, __nihil_addr(__v), 4, 0);    // SO_RCVBUF
+    __nihil_udp_sys(54, __fd, 1, 7, __nihil_addr(__v), 4, 0);    // SO_SNDBUF
+    __sa = __nihil_udp_sa_of(ip, port);
+    __nihil_udp_sys(49, __fd, __nihil_addr(__sa), 16, 0, 0, 0) < 0 { __nihil_fd_close(__fd); : -1; }
+    __nihil_udp_set_from(__fd, 0);
+    : __fd;
+}
+
+// 9000.udp_open() → INT?: a UDP socket on 127.0.0.1:9000 (0: a free port), or _ if it cannot be opened
+__nihil_i_udp_open(port = 0) {
+    __s = __nihil_udp_open(port, 0x7F000001);                    // only the machine itself
+    __s < 0 { : _; }
+    : __s;
+}
+
+// 9000.udp_open_all() → INT?: the same on every address (the network reaches it)
+__nihil_i_udp_open_all(port = 0) {
+    __s = __nihil_udp_open(port, 0);
+    __s < 0 { : _; }
+    : __s;
+}
+
+// sock.udp_port() → INT?: the port the socket is bound to (getsockname), or _
+__nihil_i_udp_port(fd = 0) {
+    __sa = __nihil_bytes(24);
+    __nihil_poke(__sa, 16, 16);
+    __nihil_udp_sys(51, fd, __nihil_addr(__sa), __nihil_addr(__sa) + 16, 0, 0, 0) < 0 { : _; }
+    : __sa[2] * 256 + __sa[3];
+}
+
+// host.udp_addr(port) → INT?: the address of host:port (an IPv4 address, "localhost" or a name in
+// /etc/hosts, as connect), or _ if the host is unknown or the port is not 1 … 65535
+__nihil_s_udp_addr(host = "", port = 0) {
+    port < 1 || port > 65535 { : _; }
+    __ip = __nihil_ipv4(host);
+    __ip < 0 { : _; }
+    : (__ip << 16) | port;
+}
+
+// addr.udp_addr_text() → "127.0.0.1:9000"
+__nihil_i_udp_addr_text(a = 0) {
+    : $((a >> 40) & 255) + "." + $((a >> 32) & 255) + "." + $((a >> 24) & 255) + "." + $((a >> 16) & 255)
+        + ":" + $(a & 65535);
+}
+
+// sock.udp_send(addr, data) → BOOL: the datagram data (any bytes, 0 … 65 507 of them) went out
+// whole to addr; false if not (the system's queue full, too large, no route): it never waits
+__nihil_i_udp_send(fd = 0, a = 0, data = "") {
+    a < 0 || a >> 48 != 0 || a & 65535 == 0 { : false; }
+    __sa = __nihil_udp_sa_of(a >> 16, a & 65535);
+    __r = -4;
+    * __r == -4 {                                                // EINTR: again
+        __r = __nihil_udp_sys(44, fd, __nihil_addr(data), #data, 0x40, __nihil_addr(__sa), 16);   // MSG_DONTWAIT
+    }
+    : __r == #data;
+}
+
+// fd ready to read (POLLIN), at most ms milliseconds (-1: no limit) → > 0 ready, 0 the time came
+__nihil_udp_poll(fd = 0, ms = 0) {
+    __b = __nihil_bytes(8);
+    __nihil_poke(__b, 0, fd & 255);
+    __nihil_poke(__b, 1, (fd >> 8) & 255);
+    __nihil_poke(__b, 2, (fd >> 16) & 255);
+    __nihil_poke(__b, 4, 1);
+    : __nihil_syscall([7, __nihil_addr(__b), 1, ms]);
+}
+
+// sock.udp_receive(ms) → STRING?: the next datagram, exact (its bytes and its length), or _ if none
+// came within ms milliseconds (0: look and come back at once; below 0: no limit). Its origin is then
+// sock.udp_origin(). With tasks (SPEC §29) the wait is in the task that calls it, and the others run
+__nihil_i_udp_receive(fd = 0, ms = 0) {
+    #__nihil_udp_buf == 0 { __nihil_udp_buf = __nihil_bytes(65536); __nihil_udp_sa = __nihil_bytes(24); }
+    __until = -1;
+    ms > 0 { __until = __nihil_now_ms() + ms + 1; }               // (+ 1: the clock in whole ms, and never early)
+    ms != 0 { ... 0; }                                           // what was written goes out first
+    __a = __nihil_addr(__nihil_udp_sa);
+    * true {
+        __nihil_poke(__nihil_udp_sa, 16, 16);
+        __r = __nihil_udp_sys(45, fd, __nihil_addr(__nihil_udp_buf), 65536, 0x40, __a, __a + 16);   // MSG_DONTWAIT
+        __r >= 0 {
+            __s = __nihil_udp_sa;
+            __nihil_udp_set_from(fd, ((__s[4] << 24 | __s[5] << 16 | __s[6] << 8 | __s[7]) << 16 | __s[2] << 8 | __s[3]) + 1);
+            : __nihil_sub(__nihil_udp_buf, 0, __r);
+        }
+        __r != -11 && __r != -4 && __r != -111 { __nihil_udp_set_from(fd, 0); : _; }   // (EBADF: not a socket …)
+        __r == -11 {                                             // nothing there (EINTR, ECONNREFUSED: again at once)
+            ms == 0 { __nihil_udp_set_from(fd, 0); : _; }
+            __left = -1;
+            __until >= 0 {
+                __left = __until - __nihil_now_ms();
+                __left <= 0 { __nihil_udp_set_from(fd, 0); : _; }
+            }
+            __nihil_tk_alive == 0 && __nihil_tk_me == 0 {
+                __nihil_udp_poll(fd, __left) == 0 { __nihil_udp_set_from(fd, 0); : _; }
+            } || {
+                __nihil_net_wait_until(fd, 1, __until) != 1 { __nihil_udp_set_from(fd, 0); : _; }   // (closed: -1)
+            }
+        }
+    }
+    : _;
+}
+
+// sock.close() in a program with UDP: the origin of its last datagram goes too (the number may
+// come back as another socket), then as every close (SPEC §23, §29)
+__nihil_i_udp_close(fd = 0) {
+    fd >= 0 && fd < #__nihil_udp_from { __nihil_udp_from[fd] = 0; }
+    __nihil_net_close(fd);
+}
+
+// sock.udp_origin() → INT?: the address that sent the datagram the last udp_receive gave, or _ if
+// it gave _ (or there was none yet)
+__nihil_i_udp_origin(fd = 0) {
+    fd < 0 || fd >= #__nihil_udp_from || __nihil_udp_from[fd] == 0 { : _; }
+    : __nihil_udp_from[fd] - 1;
+}

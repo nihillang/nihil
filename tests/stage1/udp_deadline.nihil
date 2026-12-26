@@ -1,0 +1,45 @@
+// UDP (SPEC §23): udp_receive(ms) with nothing coming gives _ after ms milliseconds (50 ms: within
+// 50 … 80, the deadline of NET_PROTOCOL's sockets), udp_receive(0) and udp_receive() look and come
+// back at once, and with tasks the wait holds only the task that waits
+@ "std:time.nihil";
+s? = 0.udp_open();
+sock = s || -1;
+sock < 0 { !>> "could not open a socket\n"; :: 1; }
+
+within = 0;
+worst = 0;
+t0 = 0;
+dt = 0;
+i = 0;
+* i < 10 {
+    t0 = now_us();
+    m? = sock.udp_receive(50);
+    dt = now_us() - t0;
+    m == _ && dt >= 50000 && dt <= 80000 { within = within + 1; }
+    dt > worst { worst = dt; }
+    i = i + 1;
+}
+>> "50 ms, 10 times: " + $within + " within 50 … 80 ms\n";
+worst > 80000 { !>> "the slowest: " + $worst + " us\n"; }
+
+t0 = now_us();
+a? = sock.udp_receive(0);
+b? = sock.udp_receive();
+dt = now_us() - t0;
+>> "0 ms: " + $(a == _ && b == _) + ", at once: " + $(dt < 5000) + "\n";
+
+// with tasks: a task waits 200 ms for a datagram that does not come while another counts (its end
+// comes when the scheduler gets back to it: not timed tightly here, the collector under pressure is slow)
+ticks = 0;
+counter() {
+    k = 0;
+    * k < 5 { ticks = ticks + 1; ... 20; k = k + 1; }
+}
+waiter() {
+    t1 = now_us();
+    w? = sock.udp_receive(200);
+    d = now_us() - t1;
+    >> "the task waited: " + $(w == _ && d >= 200000 && d < 1000000) + ", the other ran meanwhile: " + $ticks + " ticks\n";
+}
+& waiter();
+& counter();

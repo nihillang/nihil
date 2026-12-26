@@ -1,0 +1,3 @@
+50 ms, 10 times: 10 within 50 … 80 ms
+0 ms: true, at once: true
+the task waited: true, the other ran meanwhile: 5 ticks

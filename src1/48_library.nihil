@@ -62,6 +62,7 @@ lib_target(t = 0, s = 0, n = 0) {
         name_is(s, n, "http_request") { : "__nihil_s_http_request"; }
         name_is(s, n, "http_open") { : "__nihil_s_http_open"; }
         name_is(s, n, "connect") { : "__nihil_s_connect"; }
+        name_is(s, n, "udp_addr") { : "__nihil_s_udp_addr"; }   // UDP (SPEC §23, udp.nihil)
         name_is(s, n, "http_host_is_local") { : "__nihil_s_http_host_is_local"; }
         name_is(s, n, "http_body") { : "__nihil_s_http_body"; }
         name_is(s, n, "url_decode") { : "__nihil_s_url_decode"; }
@@ -83,7 +84,15 @@ lib_target(t = 0, s = 0, n = 0) {
         name_is(s, n, "read") { : "__nihil_i_read"; }
         name_is(s, n, "send") { : "__nihil_i_send"; }
         name_is(s, n, "respond") { : "__nihil_i_respond"; }
+        name_is(s, n, "close") && uses_udp { : "__nihil_i_udp_close"; }   // (udp.nihil: the origin too)
         name_is(s, n, "close") { : "__nihil_i_close"; }
+        name_is(s, n, "udp_open") { : "__nihil_i_udp_open"; }      // UDP (SPEC §23, udp.nihil)
+        name_is(s, n, "udp_open_all") { : "__nihil_i_udp_open_all"; }
+        name_is(s, n, "udp_port") { : "__nihil_i_udp_port"; }
+        name_is(s, n, "udp_send") { : "__nihil_i_udp_send"; }
+        name_is(s, n, "udp_receive") { : "__nihil_i_udp_receive"; }
+        name_is(s, n, "udp_origin") { : "__nihil_i_udp_origin"; }
+        name_is(s, n, "udp_addr_text") { : "__nihil_i_udp_addr_text"; }
         name_is(s, n, "write") { : "__nihil_i_write"; }            // a process (SPEC §24)
         name_is(s, n, "close_input") { : "__nihil_i_close_input"; }
         name_is(s, n, "done") { : "__nihil_i_done"; }
@@ -134,13 +143,13 @@ lib_missing(t = 0, s = 0, n = 0) {
     t == TYPE_STR {
         put_str(" has no method '");
         put_source(s, n);
-        put_str("': it has find, contains, starts_with, ends_with, slice, split, replace, trim, upper, lower, repeat, int, float, json, json_items, json_keys, json_values, json_text, json_quote, http_method, http_path, http_param, http_header, http_host_is_local, http_body, http_status, http_get, http_post, http_request, http_open, connect, url_decode, list, is_dir, is_file, is_link, make_dir, remove, read_from and size");
+        put_str("': it has find, contains, starts_with, ends_with, slice, split, replace, trim, upper, lower, repeat, int, float, json, json_items, json_keys, json_values, json_text, json_quote, http_method, http_path, http_param, http_header, http_host_is_local, http_body, http_status, http_get, http_post, http_request, http_open, connect, udp_addr, url_decode, list, is_dir, is_file, is_link, make_dir, remove, read_from and size");
         error_end();
     }
     t == TYPE_INT {
         put_str(" has no method '");
         put_source(s, n);
-        put_str("': it has listen, listen_all, accept, receive, read, send, respond and close (a port or a connection), write, close_input, done, wait and kill (a process), workers");
+        put_str("': it has listen, listen_all, accept, receive, read, send, respond and close (a port or a connection), udp_open, udp_open_all, udp_port, udp_send, udp_receive, udp_origin and udp_addr_text (UDP), write, close_input, done, wait and kill (a process), workers");
         error_end();
     }
     t == TYPE_ARR | TYPE_INT || t == TYPE_ARR | TYPE_FLOAT {

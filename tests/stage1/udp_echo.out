@@ -1,0 +1,13 @@
+ports: true
+addresses: true true
+origin before any datagram: true
+server got one from the client: true
+client got ONE from the server: true
+server got two from the client: true
+client got TWO from the server: true
+server got three from the client: true
+client got THREE from the server: true
+nothing left: true
+origin after _: true
+the server waits; the client sends
+echo a, echo b

@@ -1,0 +1,9 @@
+empty: sent true, arrived true, 0 bytes, the same: true
+one zero byte: sent true, arrived true, 1 bytes, the same: true
+every byte: sent true, arrived true, 256 bytes, the same: true
+1200 bytes: sent true, arrived true, 1200 bytes, the same: true
+9217 bytes: sent true, arrived true, 9217 bytes, the same: true
+65507 bytes: sent true, arrived true, 65507 bytes, the same: true
+65508 bytes: sent false
+then nothing: true
+after it: sent true, arrived true, 10 bytes, the same: true

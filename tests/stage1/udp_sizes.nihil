@@ -1,0 +1,32 @@
+// UDP (SPEC §23): a datagram arrives exact, whatever its size and its bytes: empty, every byte
+// 0 … 255 (the 0 too), 1200 bytes, and the largest IPv4 takes (65 507); one byte more is not sent
+s? = 0.udp_open();
+c? = 0.udp_open();
+srv = s || -1;
+cli = c || -1;
+to = "127.0.0.1".udp_addr(srv.udp_port() || 0) || 0;
+
+// n bytes, byte i = (i * k + 7) & 255
+bytes(n = 0, k = 0) {
+    v = [0 ; n];
+    i = 0;
+    * i < n { v[i] = (i * k + 7) & 255; i = i + 1; }
+    : $v;
+}
+
+try(name = "", d = "") {
+    sent = cli.udp_send(to, d);
+    got? = srv.udp_receive(1000);
+    g = got || "(nothing)";
+    >> name + ": sent " + $sent + ", arrived " + $(got != _) + ", " + $#g + " bytes, the same: " + $(g == d) + "\n";
+}
+
+try("empty", "");
+try("one zero byte", $[0]);
+try("every byte", bytes(256, 1));
+try("1200 bytes", bytes(1200, 31));
+try("9217 bytes", bytes(9217, 3));
+try("65507 bytes", bytes(65507, 5));
+>> "65508 bytes: sent " + $cli.udp_send(to, bytes(65508, 5)) + "\n";
+>> "then nothing: " + $(srv.udp_receive(100) == _) + "\n";
+try("after it", "still here");

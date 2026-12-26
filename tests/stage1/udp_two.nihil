@@ -1,0 +1,50 @@
+// UDP (SPEC §23): two sockets at once. Two servers wait, each in a task of its own, and a client
+// sends to both, interleaved: each gets only its own datagrams, in order, with the client as origin
+a? = 0.udp_open();
+b? = 0.udp_open();
+c? = 0.udp_open();
+sa = a || -1;
+sb = b || -1;
+cli = c || -1;
+to_a = "127.0.0.1".udp_addr(sa.udp_port() || 0) || 0;
+to_b = "127.0.0.1".udp_addr(sb.udp_port() || 0) || 0;
+me = "127.0.0.1".udp_addr(cli.udp_port() || 0) || 0;
+>> "two ports: " + $(to_a != to_b) + "\n";
+
+serve(sock = 0, name = "", n = 0) {
+    got = "";
+    i = 0;
+    * i < n {
+        m? = sock.udp_receive(2000);
+        (sock.udp_origin() || 0) != me { got = got + "?"; }
+        got = got + (m || "_");
+        sock.udp_send(sock.udp_origin() || 0, name + (m || "_"));
+        i = i + 1;
+    }
+    >> name + " got " + got + "\n";
+}
+& serve(sa, "A", 3);
+& serve(sb, "B", 3);
+answers = "";
+i = 0;
+* i < 3 {
+    cli.udp_send(to_b, $i);
+    cli.udp_send(to_a, $(i + 5));
+    i = i + 1;
+}
+k = 0;
+* k < 6 {
+    r? = cli.udp_receive(2000);
+    answers = answers + (r || "_") + " ";
+    k = k + 1;
+}
+>> "the client got 6 answers: " + $(#answers.split(" ") == 7) + "\n";
+
+// closing a socket wakes a task waiting on it: its udp_receive gives _
+waits(sock = 0) {
+    m? = sock.udp_receive(-1);
+    >> "woken by close: " + $(m == _) + "\n";
+}
+& waits(sb);
+... 50;
+sb.close();

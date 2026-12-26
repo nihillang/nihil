@@ -31,6 +31,15 @@ before v2.0.
   `tests/macos/errors/`
   - *Why:* the GPU reads vertices and uniforms as 32-bit floats, and a program could write memory only 8 bytes or
     one byte at a time, with no way to round a double to a float but by hand
+- UDP (SPEC §23): `port.udp_open()` / `udp_open_all()` (a datagram socket on 127.0.0.1 or every address; `0`: a free
+  port), `sock.udp_port()`, `host.udp_addr(port)` (an address as an INT: `ip << 16 | port`), `addr.udp_addr_text()`,
+  `sock.udp_send(addr, data)` (`BOOL`, never waits), `sock.udp_receive(ms)` (`STRING?`: the datagram exact, or `_`
+  after `ms`; with tasks it waits in its task) and `sock.udp_origin()` (who sent the last one). Prelude code
+  (`src1/udp.nihil`) with a layer for each system (`udp_linux`, `udp_native_linux`, `udp_mac`), put in only when the
+  program calls a `udp_` method: programs without them compile to the same bytes. `tests/stage1/udp_echo`,
+  `udp_deadline`, `udp_sizes` (empty to 65 507 bytes), `udp_two`, `udp_failures`, `udp_bulk` (10 000 datagrams of
+  1200 bytes) and seven cases in `tests/stage1/errors/`
+  - *Why:* a game server talks to its clients in datagrams, and the language had only TCP
 - `path.is_link()` (SPEC §24): `path` itself is a symbolic link (`newfstatat` with `AT_SYMLINK_NOFOLLOW`;
   `is_dir` and `is_file` follow links). `tests/stage1/is_link`
   - *Why:* the IDE checked paths only as text (no `..`), so a link inside a project reached files outside it;
