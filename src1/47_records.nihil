@@ -1179,6 +1179,54 @@ poke8_intrinsic() {
     : TYPE_NONE;
 }
 
+// -native only: 4 bytes at an address (a buffer for the GPU: vertices, uniforms, indices).
+// __nihil_poke4(a, v) puts v's low 32 bits at a, __nihil_peek4(a) → them, zero-extended;
+// __nihil_poke_f32(a, x) puts the FLOAT x there as a float32 (fcvt: rounded to the nearest, ties to
+// even, as the FPCR says by default; too large → ±inf), __nihil_peek_f32(a) → the float32 at a as a
+// FLOAT (exact). a is an INT; anything else is a compile error. No alignment is needed.
+poke32_intrinsic(f32 = false) {
+    !arm_native { error("__nihil_poke4 and __nihil_poke_f32 are only for -native (ARM64)"); }
+    next_token();                        // name → "("
+    next_token();
+    pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
+    u = expression();
+    u != TYPE_INT && u != TYPE_UNKNOWN { type_wrong(pi, pl, pn, pli, TYPE_INT, u); }
+    op_push(R_AX);
+    expect(',', "','");
+    pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
+    u = expression();
+    tt = TYPE_INT;
+    f32 { tt = TYPE_FLOAT; }
+    u != tt && u != TYPE_UNKNOWN { type_wrong(pi, pl, pn, pli, tt, u); }
+    op_pop(R_CX);
+    at = size_code;
+    eb(0x0F, 0x0B);                      // (ud2: no x86 for it)
+    kind = 0;
+    f32 { kind = 1; }
+    op_note(OP_ST32, R_AX, kind, at, R_CX);
+    call_end = size_code;
+    expect(')', "')'");
+    : TYPE_NONE;
+}
+
+peek32_intrinsic(f32 = false) {
+    !arm_native { error("__nihil_peek4 and __nihil_peek_f32 are only for -native (ARM64)"); }
+    next_token();                        // name → "("
+    next_token();
+    pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
+    u = expression();
+    u != TYPE_INT && u != TYPE_UNKNOWN { type_wrong(pi, pl, pn, pli, TYPE_INT, u); }
+    at = size_code;
+    eb(0x0F, 0x0B);                      // (ud2: no x86 for it)
+    kind = 0;
+    f32 { kind = 1; }
+    op_note(OP_LD32, R_AX, kind, at, 0);
+    call_end = size_code;
+    expect(')', "')'");
+    f32 { : TYPE_FLOAT; }
+    : TYPE_INT;
+}
+
 // -native only: a function of the system's C library (libSystem) — __nihil_c("name", a1 …) →
 // its result (x0), __nihil_c32 → its int result (32 bits, sign-extended), __nihil_cf → its double
 // result (d0), as a FLOAT. Each argument is pushed: an INT (an address: __nihil_addr) goes in the

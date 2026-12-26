@@ -1,0 +1,2 @@
+// the address of __nihil_poke_f32 is an INT
+__nihil_poke_f32(1.5, 2.0);

@@ -679,6 +679,10 @@ primary_name() {
         k < 0 && name_is(pi, pl, "__nihil_peekb") { : peekb_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_prefetch") { : prefetch_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_poke8") { : poke8_intrinsic(); }
+        k < 0 && name_is(pi, pl, "__nihil_poke4") { : poke32_intrinsic(false); }
+        k < 0 && name_is(pi, pl, "__nihil_poke_f32") { : poke32_intrinsic(true); }
+        k < 0 && name_is(pi, pl, "__nihil_peek4") { : peek32_intrinsic(false); }
+        k < 0 && name_is(pi, pl, "__nihil_peek_f32") { : peek32_intrinsic(true); }
         k < 0 && name_is(pi, pl, "__nihil_c") { : ccall_intrinsic(0); }
         k < 0 && name_is(pi, pl, "__nihil_c32") { : ccall_intrinsic(1); }
         k < 0 && name_is(pi, pl, "__nihil_cf") { : ccall_intrinsic(2); }

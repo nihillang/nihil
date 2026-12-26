@@ -842,6 +842,29 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   `__nihil_cvar`, more than 8 arguments in all. Programs that pass no FLOAT compile to the same
   bytes as before. Tests: `tests/macos/float_args.nihil` (`sqrt`, `atan2`, `fma`, `ldexp`,
   `snprintf`, `NSValue` with an `NSSize` and an `NSRect`, `CGRectUnion` with 8 doubles).
+- **4 bytes at an address** (stage 1, Unreleased (v4.22), native compiler only: `-native` and
+  `-native-linux`, ARM64), to fill memory another program reads, such as the GPU's vertex and
+  uniform buffers (`float` and `uint32_t` in Metal):
+  - `__nihil_poke_f32(a, x)`: the FLOAT `x` as a `float` (32 bits) at the address `a` (an INT).
+    The double is rounded to the nearest float, ties to even (the hardware's `fcvt`, with the
+    rounding the system starts every program with): too large a magnitude gives `±inf`
+    (`1.0e39` → `0x7F800000`), too small a subnormal or `±0.0` (`1.0e-40` → `0x000116C2`), and a
+    NaN stays a NaN, quiet, with the top 22 bits of its payload;
+  - `__nihil_peek_f32(a)` → FLOAT: the `float` at `a`, widened to a double (exact: every float
+    is a double);
+  - `__nihil_poke4(a, v)`: the low 32 bits of the INT `v` at `a`; `__nihil_peek4(a)` → INT: the
+    32 bits at `a`, zero-extended (`0` … `4294967295`).
+
+  Little-endian, as everything on ARM64; `a` needs no alignment, and only those 4 bytes change.
+  The address is an INT and the value of the type the name says (`__nihil_poke_f32(p, 1)` is a
+  compile error: write `1.0`); anything else is a compile error, as are the four names outside the
+  native compiler. Nothing checks the address: it is memory of the program's own (`calloc`, a
+  `MTLBuffer`'s `contents`). An array is written in its order (a mat4's 16 values, column-major,
+  go to `a`, `a + 4` … `a + 60` as they are). Programs that do not name them compile to the same
+  bytes as before. Tests: `tests/macos/float32.nihil` (a vertex buffer of 3 vertices × 7 floats
+  checked byte by byte against bits worked out by hand, rounding, ±0, overflow to inf,
+  subnormals, NaN, reading back, 200 000 doubles against a rounding written with INTs) and
+  `tests/macos/errors/`.
 - Error messages point to the original file and line, e.g.
   `nihilc: src1/lexer.nihil:12:5: …` and `it is created on line 2 in util.nihil`.
 - Implementation: each file is read into the raw-files arena and copied into the
@@ -2074,6 +2097,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
 | **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
 | **Unreleased (v4.22):** FLOAT arguments in `d0` … `d7` and FLOAT results (`__nihil_cf`, `__nihil_chfa`) in the calls by name (§16) | The system's graphics and math functions take and return doubles (`atan2`, `sqrt`, `CGSize`, `CGRect`), and a FLOAT went in an `x` register, where they do not look. The two kinds are counted apart, as AAPCS64 says, so a struct of doubles is its fields in order |
+| **Unreleased (v4.22):** `__nihil_poke_f32`, `__nihil_peek_f32`, `__nihil_poke4`, `__nihil_peek4`: 4 bytes at an address (§16) | The GPU reads its vertices and uniforms as 32-bit floats and integers, and memory was written 8 bytes (`__nihil_poke8`) or one byte at a time: a float32 could only be made by rounding a double's bits by hand, in INTs. The hardware converts in one instruction (`fcvt`), rounding as IEEE-754 says, so the conversion is the machine's and not the program's. Named as the other `__nihil_*` of memory, until the calls to the system get a syntax of their own |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

@@ -1,0 +1,2 @@
+// the address of __nihil_peek_f32 is an INT
+x = __nihil_peek_f32(0.5);

@@ -1074,7 +1074,7 @@ unit_slots(lo = 0, hi = 0, top = false) {
             jump && lab_op[o] <= i && n_backs >= BACKS { promote_off = true; }
             k != OP_XMOV && k != OP_XLD && k != OP_XOP && k != OP_I2F { used = used | reg_bit(r); }
             k == OP_REG { used = used | reg_bit(v); v == R_BP { promote_off = true; } }
-            k == OP_ALU || k == OP_MULI || k == OP_MUL || k == OP_CMOV || k == OP_XMOV || k == OP_I2F { used = used | reg_bit(o); }
+            k == OP_ALU || k == OP_MULI || k == OP_MUL || k == OP_CMOV || k == OP_XMOV || k == OP_I2F || k == OP_ST32 { used = used | reg_bit(o); }
             k == OP_LDX || k == OP_STX || k == OP_LDBX || k == OP_STBX {
                 used = used | reg_bit(v) | reg_bit(o);
                 v == R_BP || o == R_BP { promote_off = true; }
@@ -1326,6 +1326,8 @@ op_rw(i = 0) {
     k == OP_LDX || k == OP_LDBX { op_rd = lbit(v) | lbit(o); op_wr = lr; :; }
     k == OP_STX || k == OP_STBX { op_rd = lbit(v) | lbit(o) | lr; :; }
     k == OP_PUSH || k == OP_PREFETCH { op_rd = lr; :; }
+    k == OP_ST32 { op_rd = lr | lbit(o); :; }
+    k == OP_LD32 { op_rd = lr; op_wr = lr; :; }
     k == OP_XMOV || k == OP_I2F { op_rd = lbit(o); :; }
     k == OP_JCC || k == OP_JCC8 { op_rd = L_FL; :; }
     k == OP_JCC_RT { op_rd = L_FL | L_AX | L_CX; o != RT_ERROR_INDEX { op_rd = L_ALL; } :; }
@@ -2743,6 +2745,21 @@ arm_op(i = 0) {
     k == OP_CALL_FWD { a_ins("bl "); a_label(v); a_nl(); :; }
     k == OP_ALIGN { :; }
     k == OP_PREFETCH { a_ins("prfm pldl1keep, ["); a_reg(r); a_str("]"); a_nl(); :; }
+    // 4 bytes at an address (v = 1: a float32 ↔ the FLOAT's double: fcvt, in s16 / d16)
+    k == OP_ST32 && v == 1 {
+        a_ins("fmov d16, "); a_reg(r); a_nl();
+        a_line("fcvt s16, d16");
+        a_ins("str s16, ["); a_reg(o); a_str("]"); a_nl();
+        :;
+    }
+    k == OP_ST32 { a_ins("str "); a_w(a_rn(r)); a_str(", ["); a_reg(o); a_str("]"); a_nl(); :; }
+    k == OP_LD32 && v == 1 {
+        a_ins("ldr s16, ["); a_reg(r); a_str("]"); a_nl();
+        a_line("fcvt d16, s16");
+        a_ins("fmov "); a_reg(r); a_str(", d16"); a_nl();
+        :;
+    }
+    k == OP_LD32 { a_ins("ldr "); a_w(a_rn(r)); a_str(", ["); a_reg(r); a_str("]"); a_nl(); :; }
     k == OP_JCC_RT && arm_native { rt_used[o / 5] = 1; a_ins("b."); a_str(a_cond(v)); a_str(" Lrt"); a_num(o); a_nl(); :; }
     k == OP_JCC_RT { a_ins("b."); a_str(a_cond(v)); a_str(" "); a_label_rt(o); a_nl(); :; }
     k == OP_EPILOGUE {

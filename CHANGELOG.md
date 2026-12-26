@@ -22,6 +22,15 @@ before v2.0.
   `macos/test-native-c.sh`
   - *Why:* the system's math and graphics functions take and return doubles, and a FLOAT went in an `x` register,
     where they do not look
+- 4 bytes at an address (SPEC §16, native compiler only): `__nihil_poke_f32(a, x)` writes a FLOAT as a `float`
+  (rounded to the nearest, ties to even: `fcvt`; too large → `±inf`, a NaN stays quiet), `__nihil_peek_f32(a)` reads
+  one back as a FLOAT (exact), and `__nihil_poke4(a, v)` / `__nihil_peek4(a)` write the low 32 bits of an INT and
+  read them zero-extended. Any alignment; a value of another type, or the names outside `-native`, are compile
+  errors. Programs that do not use them compile to the same bytes. `tests/macos/float32` (a vertex buffer of 84
+  bytes checked byte by byte, 200 000 doubles against a rounding written with INTs) and six cases in
+  `tests/macos/errors/`
+  - *Why:* the GPU reads vertices and uniforms as 32-bit floats, and a program could write memory only 8 bytes or
+    one byte at a time, with no way to round a double to a float but by hand
 - `path.is_link()` (SPEC §24): `path` itself is a symbolic link (`newfstatat` with `AT_SYMLINK_NOFOLLOW`;
   `is_dir` and `is_file` follow links). `tests/stage1/is_link`
   - *Why:* the IDE checked paths only as text (no `..`), so a link inside a project reached files outside it;
