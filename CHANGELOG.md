@@ -6,6 +6,22 @@ before v2.0.
 
 ## Unreleased
 
+- `@ "sys:Name";` (SPEC §16, macOS with the native compiler only) makes a framework of the system available to the
+  calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it when it
+  starts (`dlopen`), so its classes exist for `objc_getClass`. A framework that does not load ends the program with
+  code 1 and a message; outside macOS `-native` it is a compile error. `tests/macos/sys_frameworks`, `sys_missing`
+  - *Why:* programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native
+    compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE's Run
+- FLOAT in the calls by name (SPEC §16, native compiler only), as AAPCS64 says: a FLOAT argument goes in the next of
+  `d0` … `d7` and an INT in the next of `x0` … `x7`, counted apart (at most 8 of each); a struct of up to four
+  doubles (`CGSize`, `CGRect`) is its fields in order. `__nihil_cf` takes a `double` result (`d0`), `__nihil_chfa`
+  one of up to four (`d0` … `d3`, written to 32 bytes at an address), and `__nihil_float_at` takes the bits of an
+  INT as a FLOAT. A variable FLOAT argument of `__nihil_cvar` goes on C's stack on macOS. Programs that pass no
+  FLOAT compile to the same bytes. `tests/macos/float_args` (`sqrt`, `atan2`, `snprintf`, `NSValue` with an
+  `NSSize` and an `NSRect`, `CGRectUnion` with 8 doubles) and `tests/macos/errors/`, now run by
+  `macos/test-native-c.sh`
+  - *Why:* the system's math and graphics functions take and return doubles, and a FLOAT went in an `x` register,
+    where they do not look
 - `path.is_link()` (SPEC §24): `path` itself is a symbolic link (`newfstatat` with `AT_SYMLINK_NOFOLLOW`;
   `is_dir` and `is_file` follow links). `tests/stage1/is_link`
   - *Why:* the IDE checked paths only as text (no `..`), so a link inside a project reached files outside it;

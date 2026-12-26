@@ -1,0 +1,2 @@
+// a STRING goes by its address: __nihil_addr
+x = __nihil_c("strlen", "a");

@@ -651,6 +651,7 @@ primary_name() {
         k < 0 && name_is(pi, pl, "__nihil_addr") { : intrinsic(TYPE_INT); }
         k < 0 && name_is(pi, pl, "__nihil_str_at") { : intrinsic(TYPE_STR); }
         k < 0 && name_is(pi, pl, "__nihil_arr_at") { : intrinsic(TYPE_ARR | TYPE_INT); }
+        k < 0 && name_is(pi, pl, "__nihil_float_at") { : float_at_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_fsize") { : file_intrinsic(1); }
         k < 0 && name_is(pi, pl, "__nihil_fstamp") { : file_intrinsic(2); }
         k < 0 && name_is(pi, pl, "__nihil_pread") { : file_intrinsic(3); }
@@ -678,9 +679,11 @@ primary_name() {
         k < 0 && name_is(pi, pl, "__nihil_peekb") { : peekb_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_prefetch") { : prefetch_intrinsic(); }
         k < 0 && name_is(pi, pl, "__nihil_poke8") { : poke8_intrinsic(); }
-        k < 0 && name_is(pi, pl, "__nihil_c") { : ccall_intrinsic(false); }
-        k < 0 && name_is(pi, pl, "__nihil_c32") { : ccall_intrinsic(true); }
-        k < 0 && name_is(pi, pl, "__nihil_cvar") { : ccall_intrinsic(false); }
+        k < 0 && name_is(pi, pl, "__nihil_c") { : ccall_intrinsic(0); }
+        k < 0 && name_is(pi, pl, "__nihil_c32") { : ccall_intrinsic(1); }
+        k < 0 && name_is(pi, pl, "__nihil_cf") { : ccall_intrinsic(2); }
+        k < 0 && name_is(pi, pl, "__nihil_chfa") { : ccall_intrinsic(3); }
+        k < 0 && name_is(pi, pl, "__nihil_cvar") { : ccall_intrinsic(0); }
         k < 0 && name_is(pi, pl, "__nihil_set_model") { : model_intrinsic(1); }
         k < 0 && name_is(pi, pl, "__nihil_model_of") { : model_intrinsic(2); }
         k < 0 && name_is(pi, pl, "tools") { : tools_text(); }
