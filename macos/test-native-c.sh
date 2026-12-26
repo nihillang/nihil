@@ -1,5 +1,5 @@
 #!/bin/bash
-# test-native-c.sh — the test battery (tests/ and tests/stage1/) compiled straight into ARM64 by the
+# test-native-c.sh — the test battery (tests/, tests/stage1/ and the macOS-only tests/macos/) compiled straight into ARM64 by the
 # compiler (-native), its runtime Nihil (src1/native.nihil), linked with libSystem alone. Compared with
 # each test's .out, .code and .stderr (SPEC §13).
 #   NIHIL_O0=1: no optimizations; NIHILC1_NATIVE=path: another native compiler
@@ -11,7 +11,7 @@ native=${NIHILC1_NATIVE:-build/macos/nihilc1-native}
 opt=""; [ "${NIHIL_O0:-0}" = 1 ] && opt="-O0 "
 ok=0; failed=0; skipped=0; nolink=0
 : > $T/missing
-for src in tests/*.nihil tests/stage1/*.nihil; do
+for src in tests/*.nihil tests/stage1/*.nihil tests/macos/*.nihil; do
   n=$(echo $src | tr / _); name=${src%.nihil}
   if ! printf "%s\n" "$opt-native $PWD/$src" | $native > $T/$n.s 2> $T/$n.msg; then skipped=$((skipped + 1)); continue; fi
   if ! clang -arch arm64 -o $T/$n.bin $T/$n.s 2> $T/$n.cerr; then

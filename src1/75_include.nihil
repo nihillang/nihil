@@ -37,7 +37,8 @@ read_raw(k = 0) {
     layer = "";                            // then the layer of its system (native_mac, native_linux)
     k == index_prelude && arm_native { layer = NATIVE_MAC_TEXT; arm_linux { layer = NATIVE_LINUX_TEXT; } }
     k == index_prelude && (!arm_native || wants_prelude) { contents = PRELUDE_TEXT; }
-    || k == index_prelude { contents = ""; } || is_std_name(k) { contents = std_text(std_part(k)); } || { contents = @$path; }
+    || k == index_prelude { contents = ""; } || is_std_name(k) { contents = std_text(std_part(k)); }
+    || is_sys_name(k) { contents = sys_text(k); } || { contents = @$path; }
     n = #first + #layer + #contents;
     size_raw + n >= SIZE_RAW - 1 { error_large(k); }
     start = size_raw;
@@ -149,6 +150,54 @@ std_part(k = 0) {
     : $sname;
 }
 
+// "sys:Name" (SPEC §16, -native on macOS): a framework of the system, e.g. "sys:AppKit". It
+// includes one line that loads the framework when the program starts (dlopen, so that classes
+// looked up by name exist: the linker drops a framework none of whose symbols the code names),
+// and native_start writes `.linker_option "-framework", "Name"` (and "-lobjc") into the assembly,
+// so the functions the program calls by name link with no flags. Its name is std_part's.
+is_sys_name(k = 0) {
+    a = name_start[k];
+    : name_len[k] > 4 && names[a] == 's' && names[a + 1] == 'y' && names[a + 2] == 's' && names[a + 3] == ':';
+}
+
+is_sys_cst(pathc = 0) {
+    : size_cst(pathc) > 4 && cst[pathc] == 's' && cst[pathc + 1] == 'y' && cst[pathc + 2] == 's' && cst[pathc + 3] == ':';
+}
+
+// a framework's name is letters, digits and '_' (it goes into a path and into the assembly)
+sys_name_ok(k = 0) {
+    name_len[k] > 68 { : false; }
+    i = 4;
+    * i < name_len[k] {
+        c = names[name_start[k] + i];
+        !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') { : false; }
+        i = i + 1;
+    }
+    : true;
+}
+
+sys_buf = [0 ; 512];
+sys_n = 0;
+sys_put(s = "") {
+    i = 0;
+    #s { sys_buf[sys_n] = s[i]; sys_n = sys_n + 1; i = i + 1; }
+}
+
+// the text that "sys:Name" includes (no + of STRINGs: stage 0 compiles this file)
+sys_text(k = 0) {
+    name = std_part(k);
+    sys_n = 0;
+    sys_put("__nihil_c(\"dlopen\", __nihil_addr(\"/System/Library/Frameworks/");
+    sys_put(name); sys_put(".framework/"); sys_put(name);
+    sys_put("\"), 1) == 0 { !>> \"nihil: could not load the framework ");
+    sys_put(name);
+    sys_put("\\n\"; :: 1; }\n");
+    out = [0 ; sys_n];
+    i = 0;
+    sys_n { out[i] = sys_buf[i]; i = i + 1; }
+    : $out;
+}
+
 // path of file k + included path (constant pathc) → index of the path;
 // resolve_new = false if it had already been included
 resolve_path(k = 0, pathc = 0) {
@@ -156,7 +205,7 @@ resolve_path(k = 0, pathc = 0) {
     n + 4096 + size_names >= SIZE_NAMES { error("too many included files"); }
     start = size_names;
     w = start;
-    to_std = is_std_cst(pathc);
+    to_std = is_std_cst(pathc) || is_sys_cst(pathc);   // neither is relative to the including file
     // inside a library, a relative path names another library
     !to_std && cst[pathc] != '/' && is_std_name(k) {
         names[w] = 's'; names[w + 1] = 't'; names[w + 2] = 'd'; names[w + 3] = ':';
@@ -276,6 +325,14 @@ expand(k = 0, depth = 0) {
                 put_str(STD_LIST);
                 put_str(")");
                 error_end();
+            }
+            resolve_new && is_sys_name(new) && (!arm_native || arm_linux) {
+                restore_pos(pi, pl, pn, pli);
+                error("\"sys:\" frameworks are only for macOS (the native compiler)");
+            }
+            resolve_new && is_sys_name(new) && !sys_name_ok(new) {
+                restore_pos(pi, pl, pn, pli);
+                error("a framework's name is letters, digits and '_' (at most 64): \"sys:AppKit\"");
             }
             resolve_new {
                 depth >= 64 {

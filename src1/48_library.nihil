@@ -68,6 +68,7 @@ lib_target(t = 0, s = 0, n = 0) {
         name_is(s, n, "list") { : "__nihil_s_list"; }              // paths (SPEC §24)
         name_is(s, n, "is_dir") { : "__nihil_s_is_dir"; }
         name_is(s, n, "is_file") { : "__nihil_s_is_file"; }
+        name_is(s, n, "is_link") { : "__nihil_s_is_link"; }
         name_is(s, n, "make_dir") { : "__nihil_s_make_dir"; }
         name_is(s, n, "remove") { : "__nihil_s_remove"; }
         name_is(s, n, "read_from") { : "__nihil_s_read_from"; }
@@ -133,7 +134,7 @@ lib_missing(t = 0, s = 0, n = 0) {
     t == TYPE_STR {
         put_str(" has no method '");
         put_source(s, n);
-        put_str("': it has find, contains, starts_with, ends_with, slice, split, replace, trim, upper, lower, repeat, int, float, json, json_items, json_keys, json_values, json_text, json_quote, http_method, http_path, http_param, http_header, http_host_is_local, http_body, http_status, http_get, http_post, http_request, http_open, connect, url_decode, list, is_dir, is_file, make_dir, remove, read_from and size");
+        put_str("': it has find, contains, starts_with, ends_with, slice, split, replace, trim, upper, lower, repeat, int, float, json, json_items, json_keys, json_values, json_text, json_quote, http_method, http_path, http_param, http_header, http_host_is_local, http_body, http_status, http_get, http_post, http_request, http_open, connect, url_decode, list, is_dir, is_file, is_link, make_dir, remove, read_from and size");
         error_end();
     }
     t == TYPE_INT {

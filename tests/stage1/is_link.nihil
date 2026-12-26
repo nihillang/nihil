@@ -1,0 +1,15 @@
+// path.is_link() (SPEC §24): the link itself, not what it points to
+base = "build/is_link_test";
+["rm", "-rf", base].run();
+(base + "/real").make_dir();
+@>> base + "/real/f.txt", "x\n";
+["ln", "-s", "real", base + "/dir_link"].run();
+["ln", "-s", "real/f.txt", base + "/file_link"].run();
+["ln", "-s", "nowhere", base + "/dangling"].run();
+>> $(base + "/real").is_link() + " " + $(base + "/real/f.txt").is_link() + "\n";
+>> $(base + "/dir_link").is_link() + " " + $(base + "/dir_link").is_dir() + "\n";
+>> $(base + "/file_link").is_link() + " " + $(base + "/file_link").is_file() + "\n";
+>> $(base + "/dangling").is_link() + " " + $(base + "/dangling").is_file() + "\n";
+>> $(base + "/missing").is_link() + " " + $("").is_link() + "\n";
+>> $(base + "/dir_link/f.txt").is_link() + "\n";
+["rm", "-rf", base].run();

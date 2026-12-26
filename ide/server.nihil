@@ -77,6 +77,19 @@ safe_rel(p = "") {
     : true;
 }
 
+// rel is safe_rel and no part of it, under base, is a symbolic link: a link inside the project
+// would reach files outside it (a link in base itself, above the project, is the user's choice)
+inside(base = "", rel = "") {
+    !safe_rel(rel) { : false; }
+    at = base;
+    parts = rel.split("/");
+    parts : part {
+        at = at + "/" + part;
+        at.is_link() { : false; }
+    }
+    : true;
+}
+
 base_name(p = "") {
     parts = p.split("/");
     : parts[#parts - 1];
@@ -151,10 +164,10 @@ outside_db(project = "") {
 table_file(project = "", rel = "") {
     rel.starts_with("@db/") {
         db = outside_db(project);
-        #db == 0 || !safe_rel(rel.slice(4)) { : ""; }
+        #db == 0 || !inside(db, rel.slice(4)) { : ""; }
         : db + "/" + rel.slice(4);
     }
-    !safe_rel(rel) { : ""; }
+    !inside(project, rel) { : ""; }
     : project + "/" + rel;
 }
 
@@ -169,7 +182,7 @@ walk_db(dir = "", rel = "", depth = 0) {
     * i < #ns {
         r = ns[i];
         #rel > 0 { r = rel + "/" + ns[i]; }
-        !ns[i].starts_with(".") {
+        !ns[i].starts_with(".") && !(dir + "/" + r).is_link() {
             (dir + "/" + r).is_dir() { walk_db(dir, r, depth + 1); }
             || ns[i].ends_with(".dat") { TABLES[] = "@db/" + r; }
         }
@@ -192,13 +205,13 @@ roots_of(project = "") {
 // a folder that may be made: inside the project, not in build/; in the language repository
 // only inside ide/workspace or examples
 folder_ok(project = "", rel = "") {
-    !safe_rel(rel) || rel == "build" || rel.starts_with("build/") { : false; }
+    !inside(project, rel) || rel == "build" || rel.starts_with("build/") { : false; }
     project != ROOT || !REPO { : true; }
     : rel.starts_with("ide/workspace/") || rel.starts_with("examples/");
 }
 
 editable(project = "", rel = "") {
-    !safe_rel(rel) || !rel.ends_with(".nihil") || rel.starts_with("build/") { : false; }
+    !inside(project, rel) || !rel.ends_with(".nihil") || rel.starts_with("build/") { : false; }
     project != ROOT || !REPO { : true; }
     : rel.starts_with("ide/workspace/") || rel.starts_with("examples/");
 }
@@ -214,7 +227,7 @@ walk(project = "", rel = "", depth = 0) {
         n = ns[i];
         r = n;
         #rel > 0 { r = rel + "/" + n; }
-        !n.starts_with(".") && !SKIP.contains(n) {
+        !n.starts_with(".") && !SKIP.contains(n) && !(project + "/" + r).is_link() {
             (project + "/" + r).is_dir() { DIRS[] = r; walk(project, r, depth + 1); }
             || n.ends_with(".nihil") { FILES[] = r; }
             || n.ends_with(".dat") { TABLES[] = r; }
@@ -892,7 +905,7 @@ watch_runs() {
 run_json(project = "", body = "", asm = false) {
     rel = (body.json("path") || "\"\"").json_text() || "";
     optimize = (body.json("optimize") || "true") != "false";
-    !safe_rel(rel) || !(project + "/" + rel).is_file() { : "{\"ok\": false, \"errors\": [" + error_json(rel, "cannot compile " + rel) + "]}"; }
+    !inside(project, rel) || !(project + "/" + rel).is_file() { : "{\"ok\": false, \"errors\": [" + error_json(rel, "cannot compile " + rel) + "]}"; }
     running = 0;
     ids = RUN_PROC.keys();
     ids : id { RUN_CODE.contains(id) == false { running = running + 1; } }
@@ -947,7 +960,7 @@ run_json(project = "", body = "", asm = false) {
 check_json(project = "", body = "") {
     rel = (body.json("path") || "\"\"").json_text() || "";
     content = (body.json("content") || "\"\"").json_text() || "";
-    !safe_rel(rel) || !rel.ends_with(".nihil") || !(project + "/" + rel).is_file() { : "{\"ok\": false, \"errors\": []}"; }
+    !inside(project, rel) || !rel.ends_with(".nihil") || !(project + "/" + rel).is_file() { : "{\"ok\": false, \"errors\": []}"; }
     last = 0;
     rel : ch, i { ch == '/' { last = i + 1; } }
     tmp = rel.slice(0, last) + ".check-" + rel.slice(last);
@@ -1455,7 +1468,7 @@ handle(c = 0, req = "") {
         std { name = rel.slice(4); }
         std && safe_rel(name) && !name.contains("/") && name.ends_with(".nihil") {
             t = @? (DOCS + "/std/" + name);
-        } || !std && safe_rel(rel) && rel.ends_with(".nihil") {
+        } || !std && inside(project, rel) && rel.ends_with(".nihil") {
             t = @? (project + "/" + rel);
         } || { t = _; }
         t == _ { c.respond(404, "application/json", "{\"error\": \"file not found\"}"); :; }
