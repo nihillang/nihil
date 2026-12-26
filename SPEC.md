@@ -802,6 +802,16 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   since 1970 by the system clock) and `std:math.nihil` (`sqrt` and `ln` on FLOAT; `isqrt`,
   `mulmod`, `powmod` and `is_prime` on INT, modular arithmetic without overflow up to 2^63 and
   a primality test exact for every INT). Their locals start with `__` (§18).
+- **Frameworks of the system** (stage 1, v4.21, macOS with the native compiler only):
+  `@ "sys:AppKit";` makes a framework available to the calls by name (`__nihil_c`). The
+  compiler writes `.linker_option "-framework", "AppKit"` (and `-lobjc`) into the assembly, so
+  the program links with no flags, and the line includes code that loads the framework when
+  the program starts (`dlopen`), so that its classes exist when looked up by name
+  (`objc_getClass`): the linker drops a framework none of whose symbols the code names. A
+  framework that cannot be loaded ends the program with code 1 and
+  `nihil: could not load the framework NAME` on standard error. The name is letters, digits
+  and `_`; included more than once, it counts once, like a file. Elsewhere (Linux, x86-64) it is
+  a compile error. Tests: `tests/macos/`.
 - Error messages point to the original file and line, e.g.
   `nihilc: src1/lexer.nihil:12:5: …` and `it is created on line 2 in util.nihil`.
 - Implementation: each file is read into the raw-files arena and copied into the
@@ -2032,6 +2042,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.12:** a model's methods inside a query (§21.1) | The rules a model keeps in its methods could not be used to filter, sort or add up. A query already lets the element's field names stand for its fields; its method names now stand for its methods, dispatched. A name that also means something callable in the program is refused, so no program changes meaning silently |
 | **v4.13:** macOS compiles with `-native` (the compiler writes ARM64 itself); maps look a key up once to update it | One way per platform, each native: the translator of the x86-64 code stays one version as a fallback, then goes. A map keeps the slot its last read looked at, checked before use, so no program sees a difference but its speed |
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
+| **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

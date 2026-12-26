@@ -1,0 +1,10 @@
+// "sys:Name" loads a framework when the program starts: its classes exist when looked up by name
+// (nothing in the code names one of its symbols, so the linker alone would drop it)
+@ "sys:AppKit";
+@ "sys:QuartzCore";
+@ "sys:AppKit";                       // a repeated inclusion is ignored, as any other
+>> __nihil_c("objc_getClass", __nihil_addr("NSWindow")) != 0; >> "\n";
+>> __nihil_c("objc_getClass", __nihil_addr("CALayer")) != 0; >> "\n";
+s = __nihil_c("objc_msgSend", __nihil_c("objc_getClass", __nihil_addr("NSString")),
+    __nihil_c("sel_registerName", __nihil_addr("stringWithUTF8String:")), __nihil_addr("Aldareth"));
+>> __nihil_c("objc_msgSend", s, __nihil_c("sel_registerName", __nihil_addr("length"))); >> "\n";

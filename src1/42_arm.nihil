@@ -2251,6 +2251,18 @@ a_hi(x = "") { a_str(x); !arm_linux { a_str("@PAGE"); } }
 a_lo(x = "") { arm_linux { a_str(":lo12:"); } a_str(x); !arm_linux { a_str("@PAGEOFF"); } }
 
 native_start() {
+    !arm_linux {                          // the frameworks the program includes ("sys:Name", 75_include)
+        objc = false;
+        k = 0;
+        * k < n_names {
+            is_sys_name(k) {
+                a_str(".linker_option \"-framework\", \""); a_str(std_part(k)); a_str("\""); a_nl();
+                objc = true;
+            }
+            k = k + 1;
+        }
+        objc { a_line(".linker_option \"-lobjc\""); }
+    }
     a_line(".text");
     a_line(".p2align 2");
     arm_linux {                           // Linux: the process's first stack to the C functions (environment, page size)
