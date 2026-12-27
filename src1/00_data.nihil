@@ -268,6 +268,8 @@ OP_EPILOGUE = 63;       // a method's end: restores the v saved registers (REGS)
 OP_CCALL = 64;          // -native: a call of the C function named at source[v … v + o), r arguments pushed
 OP_CCALL32 = 65;        // the same, its result an int (sign-extended)
 OP_PREFETCH = 66;       // the cache line at rax asked for (prefetcht0 [rax])
+OP_ST32 = 67;           // -native: the 4 bytes at [o] ← r (v = 0: its low 32 bits; v = 1: the FLOAT r as a float32)
+OP_LD32 = 68;           // -native: r ← the 4 bytes at [r] (v = 0: zero-extended; v = 1: a float32, as a FLOAT)
 CC_AE = 3;              // unsigned >=
 XOP_ADD = 0x58;         // (x86's opcodes, for its encoder)
 XOP_MUL = 0x59;

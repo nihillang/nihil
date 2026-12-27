@@ -1,0 +1,4 @@
+// __nihil_peek_f32 gives a FLOAT, not an INT
+p = __nihil_c("calloc", 1, 4);
+n = 0;
+n = __nihil_peek_f32(p);

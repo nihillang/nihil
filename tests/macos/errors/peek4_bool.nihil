@@ -1,0 +1,3 @@
+// the address of __nihil_peek4 is an INT
+p = __nihil_c("calloc", 1, 4);
+x = __nihil_peek4(true);

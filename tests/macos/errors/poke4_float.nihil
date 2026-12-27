@@ -1,0 +1,3 @@
+// __nihil_poke4 writes an INT: a FLOAT is not converted (__nihil_poke_f32 is that)
+p = __nihil_c("calloc", 1, 4);
+__nihil_poke4(p, 2.5);
