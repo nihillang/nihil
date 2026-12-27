@@ -1238,6 +1238,62 @@ peek32_intrinsic(f32 = false) {
 // 1) + 65536 · the FLOAT ones' bits + 2^32 · how the result comes, the name at source[v … v + o))
 // takes them into the registers. A function with variable arguments (openat's mode, fcntl's
 // argument): __nihil_cvar("name", F, …), F the fixed ones, a number; the others go on C's stack.
+// the call itself, the same for __nihil_c* and an external declaration: the arguments are on the
+// stack (n, fixed, fm, bm, ret as in ccall_intrinsic), the name at source[name_at … + name_n)
+ccall_emit(n = 0, fixed = 0, fm = 0, bm = 0, ret = 0, name_at = 0, name_n = 0) {
+    at = size_code;
+    eb(0x0F, 0x0B);                      // (ud2: no x86 for it)
+    k = OP_CCALL;
+    ret == 1 { k = OP_CCALL32; }
+    rr = n + 256 * (fixed + 1) + 65536 * fm;
+    ret >= 2 { rr = rr + ret * 0x100000000; }
+    rr = rr + bm * 0x10000000000;        // bits 40 …: the BOOLs that go on the stack
+    op_note(k, rr, name_at, at, name_n);
+    call_end = size_code;
+}
+
+// tok = name of a call to an external declaration k (SPEC §9.1): each argument checked against its
+// parameter's type and pushed as __nihil_c pushes it; the result is s_type[k] (TYPE_NONE: none)
+ccall_declared(k = 0) {
+    next_token();                        // name → "("
+    next_token();
+    np = s_nparam[k];
+    base = s_extra[k];
+    n = 0;
+    ni = 0;
+    fm = 0;
+    bm = 0;
+    * tok_type != ')' {
+        n >= np {
+            error_start(); put_str("'"); put_source(s_ofs[k], s_len[k]);
+            put_str("' takes "); put_num(np); put_str(" argument(s)"); error_end();
+        }
+        n == 16 { error("an external declaration takes at most 16 arguments"); }
+        pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
+        u = expression();
+        pt = p_type[base + n];
+        u != pt && u != TYPE_UNKNOWN { type_wrong(pi, pl, pn, pli, pt, u); }
+        pt == TYPE_FLOAT {
+            fm = fm | (1 << n);
+        } || {
+            pt == TYPE_BOOL && ni >= 8 { bm = bm | (1 << n); }
+            ni = ni + 1;
+        }
+        op_push(R_AX);
+        n = n + 1;
+        tok_type == ',' { next_token(); } || tok_type != ')' { error_expected("',' or ')'"); }
+    }
+    n != np {
+        error_start(); put_str("'"); put_source(s_ofs[k], s_len[k]);
+        put_str("' takes "); put_num(np); put_str(" argument(s)"); error_end();
+    }
+    ret = 0;
+    s_type[k] == TYPE_FLOAT { ret = 2; }
+    ccall_emit(n, -1, fm, bm, ret, s_ext_at[k], s_ext_n[k]);
+    expect(')', "')'");
+    : s_type[k];
+}
+
 ccall_intrinsic(ret = 0) {
     !arm_native { error("__nihil_c is only for -native (macOS: the system's C library)"); }
     var = name_is(tok_start, tok_len, "__nihil_cvar");
@@ -1286,15 +1342,7 @@ ccall_intrinsic(ret = 0) {
         n = n + 1;
     }
     var && fixed > n { error("__nihil_cvar has more fixed arguments than the call passes"); }
-    at = size_code;
-    eb(0x0F, 0x0B);                      // (ud2: no x86 for it)
-    k = OP_CCALL;
-    ret == 1 { k = OP_CCALL32; }
-    rr = n + 256 * (fixed + 1) + 65536 * fm;
-    ret >= 2 { rr = rr + ret * 0x100000000; }
-    rr = rr + bm * 0x10000000000;        // bits 40 …: the BOOLs that go on the stack
-    op_note(k, rr, name_at, at, name_n);
-    call_end = size_code;
+    ccall_emit(n, fixed, fm, bm, ret, name_at, name_n);
     expect(')', "')'");
     ret >= 2 { : TYPE_FLOAT; }
     : TYPE_INT;

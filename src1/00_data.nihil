@@ -67,6 +67,7 @@ FLAG_OPT = 16;      // optional: 2 words (value, presence)
 FLAG_REG = 32;      // local kept in a register (s_end = register number)
 FLAG_MODEL = 64;    // a data model NAME = @[…]; (s_extra = model number)
 FLAG_TOP = 128;     // a global no method uses: kept in the top level's frame or in a register
+FLAG_EXTERN = 256;  // an external declaration f(x = 0) @ "sym" : 0; (s_ext_at/s_ext_n: the symbol)
 
 // ---- binary operator modes ----
 MODE_INT = 1;
@@ -338,6 +339,8 @@ s_end = [0 ; MAX_SYM];
 s_extra = [0 ; MAX_SYM];
 s_regs = [0 ; MAX_SYM];   // methods: saved registers (learned in the previous pass)
 s_ord = [0 ; MAX_SYM];    // locals: their place among the method's locals (64: none)
+s_ext_at = [0 ; MAX_SYM]; // externals: the C symbol, a position in the source (after the quote)
+s_ext_n = [0 ; MAX_SYM];  // externals: the symbol's length
 s_pref = [0 ; MAX_SYM];   // methods: which locals (bits by s_ord) get registers, learned in the
                           // previous pass from their uses; 0: not known yet, every local may
 decl_w = [0 ; 64];        // the current method's locals: their uses, weighted by loop depth

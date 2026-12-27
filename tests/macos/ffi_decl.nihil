@@ -1,0 +1,25 @@
+// external declarations (SPEC §9.1): NAME(params) @ "C symbol" : result; then NAME(…) is a call to
+// C as __nihil_c/__nihil_cf makes it, each argument checked against its parameter's type. A STRING
+// goes as the pointer to its bytes, [0]/[0.0] as the pointer to the first element
+strlen(s = "") @ "strlen" : 0;
+memcpyf(d = [0.0], s = [0.0], n = 0) @ "memcpy" : 0;
+memcpyi(d = [0], s = [0], n = 0) @ "memcpy" : 0;
+sqrt(x = 0.0) @ "sqrt" : 0.0;
+atan2(y = 0.0, x = 0.0) @ "atan2" : 0.0;
+usleep(n = 0) @ "usleep" :;
+>> strlen("hello"); >> "\n";
+>> strlen("hello") == __nihil_c("strlen", __nihil_addr("hello")); >> "\n";
+a = [1.5, 2.5, 3.5];
+b = [0.0 ; 3];
+memcpyf(b, a, 24);
+>> b[0]; >> " "; >> b[1]; >> " "; >> b[2]; >> "\n";
+c = [7, 8];
+e = [0 ; 2];
+memcpyi(e, c, 16);
+>> e[0]; >> " "; >> e[1]; >> "\n";
+>> sqrt(2.0); >> "\n";
+>> sqrt(2.0) == __nihil_cf("sqrt", 2.0); >> "\n";
+>> atan2(1.0, -1.0); >> "\n";
+>> atan2(1.0, -1.0) == __nihil_cf("atan2", 1.0, -1.0); >> "\n";
+usleep(1000);
+>> "ok\n";

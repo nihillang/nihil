@@ -122,6 +122,11 @@ command_name() {
         // it is the declaration if the method's symbol points to this token
         k = lookup(tok_start, tok_len);
         k >= 0 && s_flags[k] & FLAG_METHOD != 0 && s_ofs[k] == tok_start {
+            s_flags[k] & FLAG_EXTERN != 0 {      // an external declaration: no code (SPEC §9.1)
+                * tok_type != ';' && tok_type != T_END { next_token(); }
+                next_token();
+                :;
+            }
             cmd_method(k);
             :;
         }

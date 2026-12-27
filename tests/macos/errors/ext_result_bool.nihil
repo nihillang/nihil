@@ -1,0 +1,2 @@
+// a BOOL or STRING result is PLAT-4b
+f(x = 0) @ "abs" : false;

@@ -907,6 +907,7 @@ call_method(k = 0, pre = 0) {
         put_str("' is not a method");
         error_end();
     }
+    s_flags[k] & FLAG_EXTERN != 0 { : ccall_declared(k); }    // SPEC §9.1
     next_token();
     next_token();
     np = s_nparam[k];

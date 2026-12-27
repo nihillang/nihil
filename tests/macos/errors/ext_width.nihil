@@ -1,0 +1,2 @@
+// @ 4 (a C width) is PLAT-4c
+f(x = 0 @ 4) @ "abs" : 0;

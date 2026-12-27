@@ -1,0 +1,2 @@
+// the C symbol, a STRING, comes after @
+f(x = 0) @ abs : 0;

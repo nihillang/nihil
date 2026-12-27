@@ -1,0 +1,2 @@
+// a list (or map) parameter is not for C
+f(a = [0 ; *]) @ "abs" : 0;
