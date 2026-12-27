@@ -1,0 +1,2 @@
+// a result @ 4 is 0 or 0.0
+f(x = 0) @ "abs" : false @ 4;

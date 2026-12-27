@@ -1,2 +1,2 @@
-// @ 4 (a C width) is PLAT-4c
-f(x = 0 @ 4) @ "abs" : 0;
+// the C width after @ is 4 (8 is the default, written without @)
+f(x = 0 @ 8) @ "abs" : 0;

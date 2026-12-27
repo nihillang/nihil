@@ -1,0 +1,2 @@
+// @ 4 is not for a BOOL (a C bool is 1 byte)
+f(b = false @ 4) @ "abs" : 0;

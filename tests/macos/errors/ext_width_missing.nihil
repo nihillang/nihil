@@ -1,0 +1,2 @@
+// a number after the @ of a width
+f(x = 0.0 @) @ "fabsf" : 0.0;

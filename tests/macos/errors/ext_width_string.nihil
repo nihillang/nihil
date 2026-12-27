@@ -1,0 +1,2 @@
+// @ 4 is for an INT or a FLOAT parameter, not a STRING
+f(s = "" @ 4) @ "strlen" : 0;
