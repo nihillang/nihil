@@ -10,7 +10,7 @@ before v2.0.
   method whose body is the C function `strlen`; `strlen("hello")` is then a call to C with the code of
   `__nihil_c("strlen", __nihil_addr("hello"))`, each argument checked against its parameter's type and the count
   exact. Parameters INT, FLOAT, BOOL, STRING, `[0]`, `[0.0]`; result `: 0;`, `: 0.0;` or `:;`. `x? =`, `NAME()`, a
-  LIST or map and `@ 4` (PLAT-4c) are compile errors. `tests/macos/ffi_decl`,
+  LIST or map are compile errors. `tests/macos/ffi_decl`,
   `tests/macos/errors/ext_*`
   - *Why:* the game calls hundreds of C and Objective-C functions; a name, a type per argument and a check at compile
     time replace `__nihil_c("…", __nihil_addr(…))` written by hand at every call
@@ -23,6 +23,17 @@ before v2.0.
   them compile to the same bytes. `tests/macos/ffi_results`, `tests/macos/errors/ext_result_*`
   - *Why:* a BOOL of Objective-C leaves the bits above its byte undefined, and a `char*` or an `NSRect` had to be read
     back by hand; NULL is `_` because a C string that is not there is not an empty one
+- v4.23: C widths in an external declaration (SPEC §9.1): `x = 0 @ 4` is an `int32_t`/`uint32_t` (the next `w`
+  register; on Apple's stack 4 bytes aligned to 4), `x = 0.0 @ 4` a `float` (rounded by `fcvt` into the next `s`
+  register; on the stack 4 bytes), `: 0 @ 4;` an `int` result (`w0` sign-extended) and `: 0.0 @ 4;` a `float` result
+  (`s0` widened). `CGImageCreate` is declared whole: `info` in `w6`, `decode` at `sp + 0`, `interpolate` at `sp + 8`,
+  `intent` at `sp + 12`. `@ 8`, `@ 4` on a STRING, BOOL or ARRAY, on another result or outside an external declaration
+  are compile errors. Programs without `@ 4` compile to the same bytes. `tests/macos/ffi_width` (`sqrtf`/`fabsf` bit
+  for bit, `CGImageCreate` read back by the `CGImageGet*`, `vImageConvolveWithBias_ARGB8888` with four 4-byte arguments
+  on the stack, the raw stack through `stringWithFormat:`), `tests/macos/errors/ext_width*`
+  - *Why:* on Apple's stack an `int32_t` or a `float` is 4 bytes, so with 8 every argument after it is read from the
+    wrong place, and a `float` in a `d` register is the low half of a double; the width is written once, where the
+    header says it
 - `@ "sys:Name";` (SPEC §16, macOS with the native compiler only) makes a framework of the system available to the
   calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it (`dlopen`)
   where the `@` line is, in the order of its top-level code, so its classes exist for `objc_getClass`. A framework

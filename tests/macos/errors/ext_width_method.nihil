@@ -1,0 +1,3 @@
+// @ 4 is only in an external declaration
+f(x = 0 @ 4) { : x; }
+>> f(1);

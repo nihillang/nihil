@@ -1,0 +1,2 @@
+// @ 4 is not for an ARRAY (its address is 8 bytes)
+f(a = [0.0] @ 4) @ "free" :;

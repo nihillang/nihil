@@ -1,0 +1,174 @@
+// C widths in an external declaration (SPEC §9.1): x = 0 @ 4 is an int32_t (or uint32_t, an enum
+// of 32 bits): the next w register, or 4 bytes aligned to 4 on Apple's stack; x = 0.0 @ 4 is a
+// float: the double rounded to a float (fcvt) in the next s register, or 4 bytes on the stack. A
+// result : 0 @ 4; is w0 sign-extended, : 0.0 @ 4; is s0 widened to a double (exact).
+// Each declaration is checked against its header (the line is in the comment).
+@ "sys:Foundation";
+@ "sys:CoreGraphics";
+@ "sys:Accelerate";
+@ "sys:AppKit";
+
+cls(name = "") @ "objc_getClass" : 0;
+sel(name = "") @ "sel_registerName" : 0;
+msg(obj = 0, s = 0) @ "objc_msgSend" : 0;
+msg_s(obj = 0, s = 0) @ "objc_msgSend" : "";
+msg_str(obj = 0, s = 0, t = "") @ "objc_msgSend" : 0;
+calloc(n = 0, size = 0) @ "calloc" : 0;
+free(p = 0) @ "free" :;
+
+// ---- float: sqrtf, fabsf (math.h:466, math.h:450), bit for bit ----
+sqrtf(x = 0.0 @ 4) @ "sqrtf" : 0.0 @ 4;
+fabsf(x = 0.0 @ 4) @ "fabsf" : 0.0 @ 4;
+cell = calloc(1, 16);
+// the 32 bits of a FLOAT made a float (exact for a result of sqrtf or fabsf: it is a float already)
+bits(f = 0.0) { __nihil_poke_f32(cell, f); : __nihil_peek4(cell) & 0xFFFFFFFF; }
+digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"];
+hex(v = 0, n = 8) {
+    t = "";
+    i = n - 1;
+    * i >= 0 { t = t + digits[(v >> (4 * i)) & 15]; i = i - 1; }
+    : t;
+}
+// sqrtf(2.0f) = 0x3FB504F3 (correctly rounded); without the fcvt the callee would read the low half of
+// the double 2.0 (0x4000000000000000), 0, and give 0
+r = sqrtf(2.0);
+>> r; >> " "; >> hex(bits(r)); >> " "; >> (bits(r) == 0x3FB504F3); >> "\n";
+>> sqrtf(0.25); >> " "; >> hex(bits(sqrtf(0.25))); >> " "; >> sqrtf(16777216.0); >> "\n";
+// the result widened: the double has the float's value exactly (its low 29 bits of mantissa 0)
+>> (r == 1.4142135381698608); >> " "; >> (r != 1.4142135623730951); >> "\n";
+// the argument rounded as fcvt rounds (to the nearest, ties to even): 0.1 → 0x3DCCCCCD
+>> hex(bits(fabsf(-0.1))); >> " "; >> fabsf(-0.1); >> "\n";
+>> hex(bits(fabsf(-3.4028234663852886e38))); >> " "; >> hex(bits(fabsf(-1.0e39))); >> " "; >> hex(bits(fabsf(-0.0))); >> "\n";
+// 2^-149, the smallest subnormal float, kept (no flush to zero); 16777217 = 2^24 + 1 rounds to 2^24
+>> hex(bits(fabsf(-1.401298464324817e-45))); >> " "; >> hex(bits(fabsf(16777217.0))); >> " "; >> hex(bits(sqrtf(-1.0))); >> "\n";
+
+// ---- int: w in a register, sign-extended result ----
+atoi(s = "") @ "atoi" : 0 @ 4;                 // stdlib.h: int atoi(const char *)
+abs(n = 0 @ 4) @ "abs" : 0 @ 4;                // stdlib.h: int abs(int)
+>> atoi("-7"); >> " "; >> atoi("2147483647"); >> " "; >> atoi("-2147483648"); >> "\n";
+// only w counts: 2^32 - 5 is -5 in 32 bits
+>> abs(4294967291); >> " "; >> abs(-5); >> " "; >> abs(0x100000007); >> "\n";
+
+// ---- Objective-C: float argument in s2, float and int results ----
+num_f(c = 0, s = 0, v = 0.0 @ 4) @ "objc_msgSend" : 0;           // NSValue.h:300 numberWithFloat:
+num_i(c = 0, s = 0, v = 0 @ 4) @ "objc_msgSend" : 0;             // NSValue.h numberWithInt:
+msg_float(obj = 0, s = 0) @ "objc_msgSend" : 0.0 @ 4;            // NSValue.h:236 floatValue
+msg_double(obj = 0, s = 0) @ "objc_msgSend" : 0.0;               // NSValue.h:238 doubleValue
+msg_int(obj = 0, s = 0) @ "objc_msgSend" : 0 @ 4;                // intValue
+nf = num_f(cls("NSNumber"), sel("numberWithFloat:"), 0.1);
+>> msg_float(nf, sel("floatValue")); >> " "; >> msg_double(nf, sel("doubleValue")); >> " "; >> hex(bits(msg_float(nf, sel("floatValue")))); >> "\n";
+ni = num_i(cls("NSNumber"), sel("numberWithInt:"), -123456);
+>> msg_int(ni, sel("intValue")); >> " "; >> msg_float(ni, sel("floatValue")); >> "\n";
+
+// NSEvent.h:521, 13 arguments: self, _cmd, type, flags, windowNumber, context, eventNumber,
+// clickCount in x0 … x7; location (x, y), timestamp in d0 … d2 and pressure, a float, in s3
+mouse(c = 0, s = 0, type = 0, x = 0.0, y = 0.0, flags = 0, time = 0.0, wnum = 0, ctx = 0, enum_ = 0, clicks = 0, pressure = 0.0 @ 4) @ "objc_msgSend" : 0;
+loc(e = 0, s = 0) @ "objc_msgSend" : [0.0, 0.0];
+ev = mouse(cls("NSEvent"), sel("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:"),
+           1, 12.5, -3.25, 0, 99.75, 0, 0, 7, 2, 0.625);
+p = loc(ev, sel("locationInWindow"));
+>> msg_float(ev, sel("pressure")); >> " "; >> msg(ev, sel("clickCount")); >> " "; >> msg(ev, sel("eventNumber")); >> " ";
+>> msg_double(ev, sel("timestamp")); >> " "; >> p[0]; >> " "; >> p[1]; >> "\n";
+
+// ---- CGImageCreate (CGImage.h:106), the whole of it ----
+// width … space in x0 … x5, info (CGBitmapInfo, uint32_t) in w6, provider in x7; on the stack
+// decode (const CGFloat*) at sp + 0, interpolate (bool, 1 byte) at sp + 8, intent
+// (CGColorRenderingIntent, int32_t) at sp + 12: room 16. A slot of 8 for the intent puts it at
+// sp + 16, and sp + 12 reads whatever was there, not 3.
+CGColorSpaceCreateDeviceRGB() @ "CGColorSpaceCreateDeviceRGB" : 0;                        // CGColorSpace.h:225
+CGDataProviderCreateWithData(info = 0, data = 0, size = 0, release = 0) @ "CGDataProviderCreateWithData" : 0;   // CGDataProvider.h:146
+CGImageCreate(width = 0, height = 0, bits_comp = 0, bits_px = 0, row = 0,
+              space = 0, info = 0 @ 4, provider = 0,
+              decode = [0.0], interpolate = false, intent = 0 @ 4) @ "CGImageCreate" : 0;   // CGImage.h:106
+CGImageGetWidth(i = 0) @ "CGImageGetWidth" : 0;                                          // CGImage.h:323
+CGImageGetHeight(i = 0) @ "CGImageGetHeight" : 0;                                        // CGImage.h:328
+CGImageGetDecode(i = 0) @ "CGImageGetDecode" : 0;                                        // CGImage.h:364
+CGImageGetShouldInterpolate(i = 0) @ "CGImageGetShouldInterpolate" : false;              // CGImage.h:369
+CGImageGetRenderingIntent(i = 0) @ "CGImageGetRenderingIntent" : 0 @ 4;                  // CGImage.h:374
+CGImageGetBitmapInfo(i = 0) @ "CGImageGetBitmapInfo" : 0 @ 4;                            // CGImage.h:379
+CGImageRelease(i = 0) @ "CGImageRelease" :;                                              // CGImage.h:313
+
+pixels = calloc(4 * 2, 4);                       // 4 × 2, 32 bits each, kept until the end
+space = CGColorSpaceCreateDeviceRGB();
+prov = CGDataProviderCreateWithData(0, pixels, 32, 0);
+decode = [1.0, 0.0, 0.25, 0.75, 0.0, 1.0, 0.5, 1.0];   // RGBA: a (min, max) pair for each
+img = CGImageCreate(4, 2, 8, 32, 16, space, 0x2002, prov, decode, true, 3);   // 0x2002: 32 little, premultiplied first; 3: perceptual
+>> (img != 0); >> " "; >> CGImageGetWidth(img); >> " "; >> CGImageGetHeight(img); >> " ";
+>> CGImageGetShouldInterpolate(img); >> " "; >> CGImageGetRenderingIntent(img); >> " "; >> hex(CGImageGetBitmapInfo(img), 4); >> "\n";
+d = CGImageGetDecode(img);
+i = 0;
+same = d != 0;
+* i < 8 && d != 0 {
+    v = __nihil_float_at(__nihil_peek(d + 8 * i));
+    >> v; >> " ";
+    v != decode[i] { same = false; }
+    i = i + 1;
+}
+>> same; >> "\n";
+// the other values of the stack arguments: false and 1 (absolute colorimetric)
+img2 = CGImageCreate(4, 2, 8, 32, 16, space, 0x2002, prov, decode, false, 1);
+>> CGImageGetShouldInterpolate(img2); >> " "; >> CGImageGetRenderingIntent(img2); >> "\n";
+CGImageRelease(img);
+CGImageRelease(img2);
+
+// ---- many arguments of 4 bytes on the stack ----
+// vImageConvolveWithBias_ARGB8888 (Convolution.h:1594): src … kernel in x0 … x5, kernel_height and
+// kernel_width (uint32_t) in w6, w7; divisor (int32_t) at sp + 0, bias (int32_t) at sp + 4,
+// backgroundColor (a Pixel_8888, an array: its address) at sp + 8, flags (uint32_t) at sp + 16.
+// With slots of 8 the bias would be read from sp + 4, the high half of the divisor
+conv(src = 0, dest = 0, temp = 0, roi_x = 0, roi_y = 0, kernel = 0, kh = 0 @ 4, kw = 0 @ 4,
+     divisor = 0 @ 4, bias = 0 @ 4, background = 0, flags = 0 @ 4) @ "vImageConvolveWithBias_ARGB8888" : 0;
+// a vImage_Buffer (vImage_Types.h): data, height, width, rowBytes
+buffer(data = 0, h = 0, w = 0, row = 0) {
+    b = calloc(1, 32);
+    __nihil_poke8(b, data); __nihil_poke8(b + 8, h); __nihil_poke8(b + 16, w); __nihil_poke8(b + 24, row);
+    : b;
+}
+src = calloc(1, 16);
+dst = calloc(1, 16);
+px = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120];   // 3 pixels, A R G B each
+i = 0;
+* i < 3 { __nihil_poke4(src + 4 * i, px[4 * i] | (px[4 * i + 1] << 8) | (px[4 * i + 2] << 16) | (px[4 * i + 3] << 24)); i = i + 1; }
+kern = calloc(1, 16);
+__nihil_poke4(kern, 0x00020001);                 // int16_t 1, 2
+__nihil_poke4(kern + 4, 0x0001);                 // int16_t 1
+bg = calloc(1, 8);
+__nihil_poke4(bg, 200 | (0 << 8) | (4 << 16) | (100 << 24));
+// divisor 4 + 2^32: only its low 32 bits are an int32_t (4), and they must not spill onto the bias
+e = conv(buffer(src, 1, 3, 12), buffer(dst, 1, 3, 12), 0, 0, 0, kern, 1, 3, 0x100000004, 8, bg, 4);   // 4: kvImageBackgroundColorFill
+>> e; >> ":";
+bgv = [200, 0, 4, 100];
+ok = e == 0;
+x = 0;
+* x < 3 {
+    c = 0;
+    * c < 4 {
+        left = bgv[c]; x > 0 { left = px[4 * (x - 1) + c]; }
+        right = bgv[c]; x < 2 { right = px[4 * (x + 1) + c]; }
+        want = (left + 2 * px[4 * x + c] + right + 8) / 4;
+        got = (__nihil_peek4(dst + 4 * x) >> (8 * c)) & 255;
+        >> " "; >> got;
+        got != want { ok = false; }
+        c = c + 1;
+    }
+    x = x + 1;
+}
+>> " "; >> ok; >> "\n";
+
+// the bytes on the stack, as they are: NSString stringWithFormat: (variadic: on Apple each variadic
+// argument is read from the stack in a slot of 8, so after the format the 5 INTs in x3 … x7 and the
+// doubles in d0 … d7 are not read) shows each 8 bytes from sp + 0 as %016lx
+show(o = 0) { s? = msg_s(o, sel("UTF8String")); >> s || "_"; >> "\n"; }
+ns = msg_str(cls("NSString"), sel("stringWithUTF8String:"), "%016lx %016lx %016lx %016lx");
+// int32_t at sp + 0, 4, 8, 12, then an INT aligned to 8 (sp + 16) and two more int32_t (sp + 24, 28)
+fmt_i(c = 0, s = 0, f = 0, x3 = 0, x4 = 0, x5 = 0, x6 = 0, x7 = 0,
+      a = 0 @ 4, b = 0 @ 4, c2 = 0 @ 4, d2 = 0 @ 4, l = 0, e2 = 0 @ 4, g = 0 @ 4) @ "objc_msgSend" : 0;
+show(fmt_i(cls("NSString"), sel("stringWithFormat:"), ns, 3, 4, 5, 6, 7,
+           0x11111111, -1, 0x33333333, 0x7FFFFFFF + 0x100000000, 0x0123456789ABCDEF, 0x55555555, 0x66666666));
+// floats past d7 at sp + 0, 4, 8, 12 and a double aligned to 8 at sp + 16 (16 arguments, the most:
+// an INT there would go in x3, the INTs being counted apart)
+ns3 = msg_str(cls("NSString"), sel("stringWithUTF8String:"), "%016lx %016lx %016lx");
+fmt_f(c = 0, s = 0, f = 0, d0 = 0.0, d1 = 0.0, d2 = 0.0, d3 = 0.0, d4 = 0.0, d5 = 0.0, d6 = 0.0, d7 = 0.0,
+      p = 0.0 @ 4, q = 0.0 @ 4, r2 = 0.0 @ 4, z = 0.0 @ 4, w = 0.0) @ "objc_msgSend" : 0;
+show(fmt_f(cls("NSString"), sel("stringWithFormat:"), ns3, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8,
+           1.0, -2.5, 16777217.0, -0.1, 1.5));

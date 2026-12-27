@@ -145,7 +145,9 @@ register_extern(ns = 0, nl = 0) {
     !arm_native { error("external declarations are only for -native"); }
     ns >= 0 { error("an external declaration cannot be a model's method"); }
     ns = tok_start; nl = tok_len;
+    reg_extern = true;                       // x = 0 @ 4 and x = 0.0 @ 4 are allowed
     register_method(ns, nl);                 // tok = ")"
+    reg_extern = false;
     k = lookup(ns, nl);
     s_flags[k] = s_flags[k] | FLAG_EXTERN;
     i = 0;
@@ -172,10 +174,13 @@ register_extern(ns = 0, nl = 0) {
       || tok_type == T_TRUE || (tok_type == T_STR && tok_len != 2) {
         error("the result of an external declaration is 0, 0.0, false, \"\", [0.0, …] or nothing (: 0; : 0.0; : false; : \"\"; : [0.0, 0.0]; or :;)");
     }
+    s_ext_w4[k] = 0;
     tok_type == T_INT {
         ty = TYPE_INT; next_token();
+        tok_type == '@' { c_width(); s_ext_w4[k] = 1; }      // : 0 @ 4; an int: w0, sign-extended
     } || tok_type == T_FLOAT {
         ty = TYPE_FLOAT; next_token();
+        tok_type == '@' { c_width(); s_ext_w4[k] = 1; }      // : 0.0 @ 4; a float: s0, widened
     } || tok_type == T_FALSE {
         ty = TYPE_BOOL; next_token();            // a C bool: only x0's low byte counts
     } || tok_type == T_STR {
@@ -201,8 +206,19 @@ register_extern(ns = 0, nl = 0) {
     } || tok_type != ';' {
         error("the result of an external declaration is 0, 0.0, false, \"\", [0.0, …] or nothing (: 0; : 0.0; : false; : \"\"; : [0.0, 0.0]; or :;)");
     }
+    tok_type == '@' { error("'@ 4' (a C width) is only for the result 0 or 0.0 (: 0 @ 4; an int, : 0.0 @ 4; a float)"); }
     tok_type != ';' { error_expected("';' after the external declaration"); }
     s_type[k] = ty;
+}
+
+// tok = "@" after an external declaration's INT or FLOAT literal: "@ 4", the C width (int32_t, float;
+// SPEC §9.1). The lexer goes to the token after the 4.
+c_width() {
+    next_token();
+    tok_type != T_INT || tok_value != 4 {
+        error("the C width after '@' is 4 (0 @ 4: an int32_t or uint32_t, 0.0 @ 4: a float); 8 is the default, written without '@'");
+    }
+    next_token();
 }
 
 // tok = "{" of a model's method: is the body "{ ... }" or "{ ... : example; }"? (SPEC §20.11) Sets
@@ -299,14 +315,21 @@ register_method(ns = 0, nl = 0) {
         p_default[n_param] = lit_value;
         p_start[n_param] = pi;
         p_len[n_param] = pl;
+        p_w4[n_param] = 0;
+        next_token();
+        tok_type == '@' {                    // x = 0 @ 4, x = 0.0 @ 4: 4 bytes in C (SPEC §9.1)
+            !reg_extern { error("'@ 4' (a C width) is only for an external declaration's parameter (f(x = 0 @ 4) @ \"symbol\" : 0;)"); }
+            lit_type != TYPE_INT && lit_type != TYPE_FLOAT {
+                error("'@ 4' (a C width) is only for an INT or FLOAT parameter (x = 0 @ 4: an int32_t, x = 0.0 @ 4: a float)");
+            }
+            c_width();
+            p_w4[n_param] = 1;
+        }
         n_param = n_param + 1;
         s_nparam[k] = s_nparam[k] + 1;
-        next_token();
         tok_type == ',' {
             next_token();
             tok_type == ')' { error_expected("a parameter (name = default value)"); }
-        } || tok_type == '@' {
-            error("'@ 4' (a C width) is not supported yet (PLAT-4c)");
         } || tok_type != ')' {
             error_expected("',' or ')'");
         }

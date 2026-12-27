@@ -2584,18 +2584,29 @@ rt_name(rt = 0) {
 // the result of a C call (OP_CCALL, OP_CCALL32) into x9; ret as ccall_emit makes it: 0 x0, 1 w0
 // sign-extended, 2 d0, 3 d0 … d3 also to out (__nihil_chfa), 4 a C bool (only x0's low byte counts:
 // its other bits are not defined), 4 + N (N = 2 … 4) d0 … d(N-1) into the ARRAY of N FLOAT pushed
-// below the arguments (an external declaration's result [0.0, …], SPEC §9.1), its address the result
+// below the arguments (an external declaration's result [0.0, …], SPEC §9.1), its address the result,
+// 9 a float (: 0.0 @ 4;), s0 widened to a double
 arm_ccall_result(k = 0, ret = 0) {
     ret == 3 { a_pop(16); a_line("stp d0, d1, [x16]"); a_line("stp d2, d3, [x16, #16]"); }   // out
     ret == 2 || ret == 3 { a_line("fmov x9, d0"); :; }
     ret == 4 { a_line("tst x0, #0xff"); a_line("cset x9, ne"); :; }
-    ret > 4 {
+    ret == 9 { a_line("fcvt d0, s0"); a_line("fmov x9, d0"); :; }
+    ret > 4 && ret < 9 {
         a_pop(9);
         j = 0;
         * j < ret - 4 { a_ins("str d"); a_num(j); a_str(", [x9, #"); a_num(8 * j); a_str("]"); a_nl(); j = j + 1; }
         :;
     }
     k == OP_CCALL32 { a_line("sxtw x9, w0"); } || { a_line("mov x9, x0"); }
+}
+
+// the size (and alignment) of the C call's argument j on C's stack: Apple, its own (a BOOL 1, an
+// int32_t or a float, @ 4, 4, the rest 8); Linux (AAPCS64): 8 each. bm, wm: as in arm_op's OP_CCALL
+arm_c_size(j = 0, bm = 0, wm = 0) {
+    arm_linux { : 8; }
+    (bm >> j) & 1 == 1 { : 1; }
+    (wm >> j) & 1 == 1 { : 4; }
+    : 8;
 }
 
 // the operation i
@@ -2622,10 +2633,13 @@ arm_op(i = 0) {
         fm = (r >> 16) & 0xFFFF;           // the FLOAT arguments (bits)
         ret = (r >> 32) & 255;             // 2: a double (d0), 3: an HFA (d0 … d3 to out), 4: a BOOL, 4 + N: an ARRAY of N
         bm = (r >> 40) & 0xFFFF;           // the BOOLs past x7 (1 byte on Apple's stack)
+        wm = o >> 32;                      // the arguments @ 4 (an int32_t or a float: SPEC §9.1)
+        o = o & 0xFFFFFFFF;                // the name's length
         nv = 0;
         fixed >= 0 && !arm_linux { nv = n - fixed; }   // macOS: the variable ones on the stack; Linux: in registers
         // past x7 / d7 (AAPCS64): on C's stack, in order; Apple: each at its own size and alignment
-        // (a BOOL 1 byte, an INT, an address or a FLOAT 8), Linux: 8 bytes each
+        // (a BOOL 1 byte, an int32_t or a float (@ 4) 4, an INT, an address or a FLOAT 8), Linux:
+        // 8 bytes each (arm_c_size)
         gi = 0; fi = 0; sa = 0; j = 0;
         * j < n {
             (fm >> j) & 1 == 1 { fi = fi + 1; fi > 8 { sa = 1; } } || { gi = gi + 1; gi > 8 { sa = 1; } }
@@ -2634,12 +2648,9 @@ arm_op(i = 0) {
         sa == 1 {
             gi = 0; fi = 0; off = 0; j = 0;
             * j < n {
-                (fm >> j) & 1 == 1 { fi = fi + 1; fi > 8 { off = (off + 7) / 8 * 8 + 8; } }
-                || {
-                    gi = gi + 1;
-                    gi > 8 && (bm >> j) & 1 == 1 && !arm_linux { off = off + 1; }
-                    || gi > 8 { off = (off + 7) / 8 * 8 + 8; }
-                }
+                st = false;
+                (fm >> j) & 1 == 1 { fi = fi + 1; st = fi > 8; } || { gi = gi + 1; st = gi > 8; }
+                st { sz = arm_c_size(j, bm, wm); off = (off + sz - 1) / sz * sz + sz; }
                 j = j + 1;
             }
             room = (off + 15) / 16 * 16;     // pass 1 above: how much room; sp stays 16-aligned
@@ -2648,22 +2659,30 @@ arm_op(i = 0) {
             * j > 0 {
                 j = j - 1;
                 // the place of argument j: count again from the first (n <= 16)
-                gi = 0; fi = 0; off = 0; q = 0; at = -1; fl = (fm >> j) & 1 == 1; b1 = false;
+                gi = 0; fi = 0; off = 0; q = 0; at = -1; fl = (fm >> j) & 1 == 1; w4 = (wm >> j) & 1 == 1; sw = 8;
                 * q <= j {
-                    (fm >> q) & 1 == 1 { fi = fi + 1; fi > 8 { off = (off + 7) / 8 * 8; q == j { at = off; } off = off + 8; } }
-                    || {
-                        gi = gi + 1;
-                        gi > 8 && (bm >> q) & 1 == 1 && !arm_linux { q == j { at = off; b1 = true; } off = off + 1; }
-                        || gi > 8 { off = (off + 7) / 8 * 8; q == j { at = off; } off = off + 8; }
+                    st = false;
+                    (fm >> q) & 1 == 1 { fi = fi + 1; st = fi > 8; } || { gi = gi + 1; st = gi > 8; }
+                    st {
+                        sz = arm_c_size(q, bm, wm);
+                        off = (off + sz - 1) / sz * sz;
+                        q == j { at = off; sw = sz; }
+                        off = off + sz;
                     }
                     q = q + 1;
                 }
                 at >= 0 {
                     a_pop(16);
-                    b1 { a_ins("strb w16, [sp, #"); } || { a_ins("str x16, [sp, #"); }
+                    fl && w4 { a_line("fmov d16, x16"); a_line("fcvt s16, d16"); a_ins("str s16, [sp, #"); }
+                    || sw == 1 { a_ins("strb w16, [sp, #"); }
+                    || sw == 4 { a_ins("str w16, [sp, #"); }
+                    || { a_ins("str x16, [sp, #"); }
                     a_num(at); a_str("]"); a_nl();
                 }
-                || fl { a_pop(16); a_ins("fmov d"); a_num(fi - 1); a_str(", x16"); a_nl(); }
+                || fl {
+                    a_pop(16); a_ins("fmov d"); a_num(fi - 1); a_str(", x16"); a_nl();
+                    w4 { a_ins("fcvt s"); a_num(fi - 1); a_str(", d"); a_num(fi - 1); a_nl(); }
+                }
                 || { a_pop(gi - 1); }
             }
             a_ins("bl _"); q = 0; * q < o { a_byte(source[v + q]); q = q + 1; } a_nl();
@@ -2682,7 +2701,10 @@ arm_op(i = 0) {
             * j > 0 {
                 j = j - 1;
                 j >= nr { a_pop(j); }           // a variable one (macOS): to C's stack, below
-                || (fm >> j) & 1 == 1 { fi = fi - 1; a_pop(16); a_ins("fmov d"); a_num(fi); a_str(", x16"); a_nl(); }
+                || (fm >> j) & 1 == 1 {
+                    fi = fi - 1; a_pop(16); a_ins("fmov d"); a_num(fi); a_str(", x16"); a_nl();
+                    (wm >> j) & 1 == 1 { a_ins("fcvt s"); a_num(fi); a_str(", d"); a_num(fi); a_nl(); }   // a float
+                }
                 || { gi = gi - 1; a_pop(gi); }
             }
         }

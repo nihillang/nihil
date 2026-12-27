@@ -514,8 +514,33 @@ r = rect(value, sel_registerName("rectValue"));   // r[0] … r[3]: x, y, width,
 - A call has exactly the declared number of arguments (at most 16), each of its
   parameter's type, with no defaults; the registers and C's stack are those of
   §16, and the code is the same as the `__nihil_c` call's.
-- `@ 4` (a C width) on a parameter is not supported yet (a compile error).
-  Outside the native compiler (`-native`, `-native-linux`) an external
+- **C widths, `@ 4`:** an INT or FLOAT parameter, or result, written `0 @ 4` or
+  `0.0 @ 4` is 4 bytes in C. Without it, an INT is 8 bytes (`long`, `size_t`, a
+  pointer) and a FLOAT is a `double`.
+  - `x = 0 @ 4`: an `int32_t`, a `uint32_t` or an enum of 32 bits (`CGBitmapInfo`,
+    `CGColorRenderingIntent`). Only the INT's low 32 bits count: in the next `w`
+    register, or 4 bytes aligned to 4 on C's stack (macOS; Linux: a slot of 8);
+  - `x = 0.0 @ 4`: a `float`. The FLOAT is rounded to a float as the hardware does
+    (`fcvt`: to the nearest, ties to even; too large gives an infinity) and goes in
+    the next `s` register (the low half of the next `d`), or as 4 bytes aligned to 4
+    on C's stack (macOS; Linux: a slot of 8);
+  - `: 0 @ 4;`: an `int` result, `w0` sign-extended. A `uint32_t` of 2^31 or more
+    comes out negative: `& 0xFFFFFFFF` gives it back;
+  - `: 0.0 @ 4;`: a `float` result, `s0` made a FLOAT (exactly).
+
+  ```text
+  sqrtf(x = 0.0 @ 4) @ "sqrtf" : 0.0 @ 4;                 // math.h
+  CGImageCreate(width = 0, height = 0, bits_comp = 0, bits_px = 0, row = 0,
+                space = 0, info = 0 @ 4, provider = 0,
+                decode = [0.0], interpolate = false, intent = 0 @ 4) @ "CGImageCreate" : 0;
+  // info in w6; decode at sp + 0, interpolate (1 byte) at sp + 8, intent (4 bytes) at sp + 12
+  ```
+
+  The width is always 4: `@ 8`, `@` on a STRING, BOOL or ARRAY parameter, on a
+  result other than `0` and `0.0`, or in a method that is not an external
+  declaration is a compile error. Calls without `@ 4` compile to the same bytes
+  as before.
+- Outside the native compiler (`-native`, `-native-linux`) an external
   declaration is a compile error.
 
 ### 9.2 Order, recursion and passes
@@ -593,8 +618,9 @@ command         ::= method                      (* top level only *)
 
 method          ::= IDENT "(" [ param ( "," param )* ] ")" block
 extern          ::= IDENT "(" [ eparam ( "," eparam )* ] ")" "@" STRING ":" [ eresult ] ";"
-eparam          ::= IDENT "=" ( literal | "[" ( "0" | "0.0" ) "]" )   (* INT, FLOAT, BOOL, STRING, [0] or [0.0] *)
-eresult         ::= "0" | "0.0" | "false" | '""' | "[" "0.0" "," "0.0" [ "," "0.0" [ "," "0.0" ] ] "]"   (* INT, FLOAT, BOOL, STRING?, 2 to 4 FLOAT *)
+eparam          ::= IDENT "=" ( literal [ cwidth ] | "[" ( "0" | "0.0" ) "]" )   (* INT, FLOAT, BOOL, STRING, [0] or [0.0]; cwidth only after an INT or FLOAT *)
+eresult         ::= ( "0" | "0.0" ) [ cwidth ] | "false" | '""' | "[" "0.0" "," "0.0" [ "," "0.0" [ "," "0.0" ] ] "]"   (* INT, FLOAT, BOOL, STRING?, 2 to 4 FLOAT *)
+cwidth          ::= "@" "4"                     (* 4 bytes in C: int32_t, uint32_t, float (§9.1) *)
 param           ::= IDENT [ "?" ] "=" ( literal | IDENT "(" ")" | "[" IDENT "(" ")" "]" )
 model           ::= IDENT "=" "@" "[" ( IDENT [ ";" fields ] | fields ) "]" ";"   (* IDENT: the parent, §20.8 *)
 fields          ::= field ( ";" field )* [ ";" ]
@@ -916,12 +942,13 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   never both go past 8 in the same call (9 + 9 > 16): the compiler handles that case, but no
   test covers it.
 
-  Not supported on the stack: on macOS a C parameter of 32 or 16 bits (`int`, `unsigned`,
-  `uint32_t`, `short`) past `x7` takes 4 or 2 bytes at its natural alignment, and a `float`
-  (32 bits) past `d7` takes 4 bytes; `__nihil_c` always stores an INT or a FLOAT as 8 bytes, so
-  such a parameter, and every one after it, would be read from the wrong place. (In `x0` …
-  `x7` and `d0` … `d7` they work as before.) A width for each argument is left for a later
-  version.
+  Not supported on the stack by `__nihil_c`: on macOS a C parameter of 32 or 16 bits (`int`,
+  `unsigned`, `uint32_t`, `short`) past `x7` takes 4 or 2 bytes at its natural alignment, and a
+  `float` (32 bits) past `d7` takes 4 bytes; `__nihil_c` always stores an INT or a FLOAT as 8
+  bytes, so such a parameter, and every one after it, would be read from the wrong place. (An
+  `int` in `x0` … `x7` works as before; a `float` is never right in `__nihil_c`, which passes a
+  double.) An external declaration says the width with `@ 4` (§9.1): `int32_t`, `uint32_t` and
+  `float`, in registers and on the stack. 16-bit parameters are not supported.
 
   Tests: `tests/macos/stack_args.nihil` (`NSBitmapImageRep`, one BOOL at `sp + 0`, then 8-byte
   values), `tests/macos/stack_args_bools.nihil` (WebKit's `DOMKeyboardEvent`
@@ -2239,6 +2266,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **Unreleased (v4.22):** UDP: `udp_open`, `udp_open_all`, `udp_port`, `udp_addr`, `udp_addr_text`, `udp_send`, `udp_receive`, `udp_origin` (§23) | A game server and its clients talk in datagrams: a lost one is not waited for, as TCP waits, and one socket serves every client. The language had only TCP, and a program could not reach `sendto` and `recvfrom` (`__nihil_c` is the native compiler's alone). An address is an INT, resolved once, so the origin of a datagram is compared and kept in a MAP with no text; failures are `_` and `false`, as the rest of §23. Put in only for a program that calls them, so the others keep their bytes |
 | **Unreleased (v4.23):** external declarations (§9.1) | The game calls hundreds of C and Objective-C functions; a name, a type per argument and a check at compile time replace `__nihil_c("…", __nihil_addr(…))` written by hand at every call |
 | **Unreleased (v4.23):** external results `false`, `""` (`STRING?`) and `[0.0, …]` (§9.1) | A BOOL of Objective-C leaves the bits above its byte undefined, and a `char*` or an `NSRect` had to be read back by hand (`& 255`, `strlen`, a buffer for `__nihil_chfa`); NULL is `_` because a C string that is not there is not an empty one |
+| **Unreleased (v4.23):** C widths `@ 4` in external declarations (§9.1) | `CGImageCreate` takes a `uint32_t` and an `int32_t`, Metal and the math library take `float`: on Apple's stack each is 4 bytes, so with 8 every argument after it is read from the wrong place, and a `float` in a `d` register is the low half of a double. The width is written once, in the declaration, where the header says it |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

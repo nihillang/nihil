@@ -343,6 +343,7 @@ s_ord = [0 ; MAX_SYM];    // locals: their place among the method's locals (64: 
 s_ext_at = [0 ; MAX_SYM]; // externals: the C symbol, a position in the source (after the quote)
 s_ext_n = [0 ; MAX_SYM];  // externals: the symbol's length
 s_ext_hfa = [0 ; MAX_SYM]; // externals: a result [0.0, …] of N doubles (an HFA): N, else 0
+s_ext_w4 = [0 ; MAX_SYM];  // externals: the result is 4 bytes in C (: 0 @ 4; an int, : 0.0 @ 4; a float): 1
 s_pref = [0 ; MAX_SYM];   // methods: which locals (bits by s_ord) get registers, learned in the
                           // previous pass from their uses; 0: not known yet, every local may
 decl_w = [0 ; 64];        // the current method's locals: their uses, weighted by loop depth
@@ -385,7 +386,9 @@ p_type = [0 ; MAX_PARAM];
 p_default = [0 ; MAX_PARAM];
 p_start = [0 ; MAX_PARAM];    // the parameter's name in the source (for tools(), SPEC §27)
 p_len = [0 ; MAX_PARAM];
+p_w4 = [0 ; MAX_PARAM];       // an external declaration's parameter of 4 bytes in C (x = 0 @ 4, x = 0.0 @ 4): 1
 n_param = 0;
+reg_extern = false;           // register_method is reading an external declaration's parameters
 lit_type = 0;
 lit_value = 0;
 
