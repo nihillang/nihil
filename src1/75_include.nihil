@@ -146,11 +146,11 @@ normalize_path(start = 0, w = 0) {
 // made into build/std_text.nihil by make). Its path is that text itself.
 is_std_name(k = 0) {
     a = name_start[k];
-    : name_len[k] > 4 && names[a] == 's' && names[a + 1] == 't' && names[a + 2] == 'd' && names[a + 3] == ':';
+    : name_len[k] >= 4 && names[a] == 's' && names[a + 1] == 't' && names[a + 2] == 'd' && names[a + 3] == ':';
 }
 
 is_std_cst(pathc = 0) {
-    : size_cst(pathc) > 4 && cst[pathc] == 's' && cst[pathc + 1] == 't' && cst[pathc + 2] == 'd' && cst[pathc + 3] == ':';
+    : size_cst(pathc) >= 4 && cst[pathc] == 's' && cst[pathc + 1] == 't' && cst[pathc + 2] == 'd' && cst[pathc + 3] == ':';
 }
 
 // the library's name in "std:name.nihil" (file k)
@@ -162,29 +162,43 @@ std_part(k = 0) {
 }
 
 // "sys:Name" (SPEC §16, -native on macOS): a framework of the system, e.g. "sys:AppKit". It
-// includes one line that loads the framework when the program starts (dlopen, so that classes
+// includes one line that loads the framework where the @ line is (dlopen, so that classes
 // looked up by name exist: the linker drops a framework none of whose symbols the code names),
 // and native_start writes `.linker_option "-framework", "Name"` (and "-lobjc") into the assembly,
 // so the functions the program calls by name link with no flags. Its name is std_part's.
 is_sys_name(k = 0) {
     a = name_start[k];
-    : name_len[k] > 4 && names[a] == 's' && names[a + 1] == 'y' && names[a + 2] == 's' && names[a + 3] == ':';
+    : name_len[k] >= 4 && names[a] == 's' && names[a + 1] == 'y' && names[a + 2] == 's' && names[a + 3] == ':';
 }
 
 is_sys_cst(pathc = 0) {
-    : size_cst(pathc) > 4 && cst[pathc] == 's' && cst[pathc + 1] == 'y' && cst[pathc + 2] == 's' && cst[pathc + 3] == ':';
+    : size_cst(pathc) >= 4 && cst[pathc] == 's' && cst[pathc + 1] == 'y' && cst[pathc + 2] == 's' && cst[pathc + 3] == ':';
 }
 
-// a framework's name is letters, digits and '_' (it goes into a path and into the assembly)
-sys_name_ok(k = 0) {
-    name_len[k] > 68 { : false; }
+// a framework's name is letters, digits and '_' (it goes into a path and into the assembly).
+// Checked on the directive's text, before the path is normalized ("sys:A/../B" would become "B"):
+// 0 if it is, else why not (1 empty, 2 "..", 3 '/', 4 another character, 5 too long)
+sys_name_bad(pathc = 0) {
+    n = size_cst(pathc);
+    n == 4 { : 1; }
     i = 4;
-    * i < name_len[k] {
-        c = names[name_start[k] + i];
-        !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') { : false; }
+    * i + 1 < n {
+        cst[pathc + i] == '.' && cst[pathc + i + 1] == '.' { : 2; }
         i = i + 1;
     }
-    : true;
+    i = 4;
+    * i < n {
+        cst[pathc + i] == '/' { : 3; }
+        i = i + 1;
+    }
+    i = 4;
+    * i < n {
+        c = cst[pathc + i];
+        !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') { : 4; }
+        i = i + 1;
+    }
+    n > 68 { : 5; }
+    : 0;
 }
 
 sys_buf = [0 ; 512];
@@ -330,6 +344,19 @@ expand(k = 0, depth = 0) {
             }
             copy_source(copy_from, pli);     // what comes before the directive's line
             copy_from = q;
+            is_sys_cst(pathc) && (!arm_native || arm_linux) {
+                restore_pos(pi, pl, pn, pli);
+                error("\"sys:\" frameworks are only for macOS (the native compiler)");
+            }
+            why = 0;
+            is_sys_cst(pathc) { why = sys_name_bad(pathc); }
+            why != 0 {
+                restore_pos(pi, pl, pn, pli);
+                why == 1 { error("\"sys:\" needs a framework's name after it, for example \"sys:AppKit\""); }
+                why == 2 { error("a framework's name cannot have \"..\" (it is not a path), for example \"sys:AppKit\""); }
+                why == 3 { error("a framework's name cannot have '/' (it is not a path), for example \"sys:AppKit\""); }
+                error("a framework's name is letters, digits and '_' (at most 64), for example \"sys:AppKit\"");
+            }
             new = resolve_path(k, pathc);
             resolve_new && is_std_name(new) && #std_text(std_part(new)) == 0 {
                 restore_pos(pi, pl, pn, pli);
@@ -340,14 +367,6 @@ expand(k = 0, depth = 0) {
                 put_str(STD_LIST);
                 put_str(")");
                 error_end();
-            }
-            resolve_new && is_sys_name(new) && (!arm_native || arm_linux) {
-                restore_pos(pi, pl, pn, pli);
-                error("\"sys:\" frameworks are only for macOS (the native compiler)");
-            }
-            resolve_new && is_sys_name(new) && !sys_name_ok(new) {
-                restore_pos(pi, pl, pn, pli);
-                error("a framework's name is letters, digits and '_' (at most 64): \"sys:AppKit\"");
             }
             resolve_new {
                 depth >= 64 {

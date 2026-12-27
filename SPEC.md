@@ -802,16 +802,19 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   since 1970 by the system clock) and `std:math.nihil` (`sqrt` and `ln` on FLOAT; `isqrt`,
   `mulmod`, `powmod` and `is_prime` on INT, modular arithmetic without overflow up to 2^63 and
   a primality test exact for every INT). Their locals start with `__` (§18).
-- **Frameworks of the system** (stage 1, v4.21, macOS with the native compiler only):
+- **Frameworks of the system** (stage 1, Unreleased (v4.22), macOS with the native compiler only):
   `@ "sys:AppKit";` makes a framework available to the calls by name (`__nihil_c`). The
   compiler writes `.linker_option "-framework", "AppKit"` (and `-lobjc`) into the assembly, so
-  the program links with no flags, and the line includes code that loads the framework when
-  the program starts (`dlopen`), so that its classes exist when looked up by name
-  (`objc_getClass`): the linker drops a framework none of whose symbols the code names. A
-  framework that cannot be loaded ends the program with code 1 and
-  `nihil: could not load the framework NAME` on standard error. The name is letters, digits
-  and `_`; included more than once, it counts once, like a file. Elsewhere (Linux, x86-64) it is
-  a compile error. Tests: `tests/macos/`.
+  the program links with no flags, and the line is replaced by code that loads the framework
+  (`dlopen`), so that its classes exist when looked up by name (`objc_getClass`): the linker
+  drops a framework none of whose symbols the code names. That code runs where the `@` line
+  is, in the order of the program's top-level code (as an included file's does), not before
+  it: put the line before the first call that needs the framework. A framework that cannot be
+  loaded ends the program there with code 1 and `nihil: could not load the framework NAME` on
+  standard error. The name is letters, digits and `_` (at most 64); an empty name (`"sys:"`),
+  `..` and `/` are compile errors, since the name is not a path. Included more than once, it
+  counts once, like a file. Elsewhere (Linux, x86-64) it is a compile error. Tests:
+  `tests/macos/`, `tests/macos/errors/sys_*`.
 - **FLOAT in the calls by name** (stage 1, Unreleased (v4.22), native compiler only): the
   calls follow the ARM64 procedure call standard (AAPCS64), as the system's functions expect. In
   `__nihil_c("name", …)`, `__nihil_c32` and `__nihil_cvar`, an INT (or BOOL) argument goes in the
@@ -2175,7 +2178,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.12:** a model's methods inside a query (§21.1) | The rules a model keeps in its methods could not be used to filter, sort or add up. A query already lets the element's field names stand for its fields; its method names now stand for its methods, dispatched. A name that also means something callable in the program is refused, so no program changes meaning silently |
 | **v4.13:** macOS compiles with `-native` (the compiler writes ARM64 itself); maps look a key up once to update it | One way per platform, each native: the translator of the x86-64 code stays one version as a fallback, then goes. A map keeps the slot its last read looked at, checked before use, so no program sees a difference but its speed |
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
-| **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
+| **Unreleased (v4.22):** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one (`dlopen`) where its `@` line is |
 | **Unreleased (v4.22):** FLOAT arguments in `d0` … `d7` and FLOAT results (`__nihil_cf`, `__nihil_chfa`) in the calls by name (§16) | The system's graphics and math functions take and return doubles (`atan2`, `sqrt`, `CGSize`, `CGRect`), and a FLOAT went in an `x` register, where they do not look. The two kinds are counted apart, as AAPCS64 says, so a struct of doubles is its fields in order |
 | **Unreleased (v4.22):** up to 16 arguments in the calls by name, the ones past `x7` and `d7` on C's stack (§16) | Some of the system's methods take more than 8 (`NSBitmapImageRep`'s initializer takes 12), and the calls stopped at the registers. The stack follows each platform's rules (Apple: natural sizes, a BOOL one byte; Linux: 8-byte slots), so the system reads what it expects. 16 fits the mask of the operation; `__nihil_cvar` keeps 8, its variable arguments already going on the stack on macOS |
 | **Unreleased (v4.22):** `__nihil_poke_f32`, `__nihil_peek_f32`, `__nihil_poke4`, `__nihil_peek4`: 4 bytes at an address (§16) | The GPU reads its vertices and uniforms as 32-bit floats and integers, and memory was written 8 bytes (`__nihil_poke8`) or one byte at a time: a float32 could only be made by rounding a double's bits by hand, in INTs. The hardware converts in one instruction (`fcvt`), rounding as IEEE-754 says, so the conversion is the machine's and not the program's. Named as the other `__nihil_*` of memory, until the calls to the system get a syntax of their own |

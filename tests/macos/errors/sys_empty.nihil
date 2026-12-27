@@ -1,0 +1,3 @@
+// "sys:" with no name: an error, not a file named "sys:"
+@ "sys:";
+>> "never";
