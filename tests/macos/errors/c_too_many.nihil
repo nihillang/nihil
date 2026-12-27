@@ -1,0 +1,2 @@
+// at most 16 arguments in a call by name (x0 … x7, d0 … d7 and C's stack)
+x = __nihil_c("f", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17);

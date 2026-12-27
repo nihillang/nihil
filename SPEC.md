@@ -817,7 +817,8 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   `__nihil_c("name", …)`, `__nihil_c32` and `__nihil_cvar`, an INT (or BOOL) argument goes in the
   next of `x0` … `x7` and a FLOAT argument in the next of `d0` … `d7`, each kind counted apart:
   `__nihil_c("objc_msgSend", v, sel, 3.5, 4.25)` passes `v` and `sel` in `x0`, `x1` and the two
-  doubles in `d0`, `d1`. At most 8 of each; more is a compile error. A struct of up to four doubles
+  doubles in `d0`, `d1`. Past the eighth of either kind, the arguments go on C's stack, in order
+  (see **More than 8 arguments** below). A struct of up to four doubles
   (`CGSize`, `CGPoint`, `CGRect`: a homogeneous floating-point aggregate, HFA) is passed as its
   fields, one FLOAT each, in order. Results:
   - `__nihil_cf("name", …)` → FLOAT: a `double` result (`d0`), as `__nihil_cf("atan2", y, x)`;
@@ -838,10 +839,39 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   does (`snprintf(buf, 64, "%.3f", 2.5)`); on Linux the variable arguments go in registers like
   the fixed ones. Not supported: a `float` (32 bits) argument or result, a struct passed or
   returned in memory (larger than 16 bytes and not an HFA, such as `CGAffineTransform`, 6 doubles,
-  returned through `x8`), arguments past the eighth of either kind (on the stack) and, with
-  `__nihil_cvar`, more than 8 arguments in all. Programs that pass no FLOAT compile to the same
-  bytes as before. Tests: `tests/macos/float_args.nihil` (`sqrt`, `atan2`, `fma`, `ldexp`,
-  `snprintf`, `NSValue` with an `NSSize` and an `NSRect`, `CGRectUnion` with 8 doubles).
+  returned through `x8`) and, with `__nihil_cvar`, more than 8 arguments in all. Programs that
+  pass no FLOAT compile to the same bytes as before. Tests: `tests/macos/float_args.nihil`
+  (`sqrt`, `atan2`, `fma`, `ldexp`, `snprintf`, `NSValue` with an `NSSize` and an `NSRect`,
+  `CGRectUnion` with 8 doubles).
+- **More than 8 arguments** (stage 1, Unreleased (v4.22), native compiler only): `__nihil_c`,
+  `__nihil_c32`, `__nihil_cf` and `__nihil_chfa` take **at most 16 arguments** in all (the name
+  apart); more is a compile error (`__nihil_c takes at most 16 arguments`). An INT or BOOL past
+  `x7`, or a FLOAT past `d7`, goes on C's stack, in the order of the call, from `sp + 0`:
+  - on macOS (Apple's ARM64 rules), each at its natural size and alignment: a BOOL is one byte,
+    an INT (an address) or a FLOAT 8 bytes aligned to 8. `NSBitmapImageRep`'s
+    `initWithBitmapDataPlanes:…bitsPerPixel:` (12 arguments) puts `isPlanar` at `sp + 0`, the color
+    space at `sp + 8`, `bytesPerRow` at `sp + 16` and `bitsPerPixel` at `sp + 24`;
+  - on Linux (`-native-linux`, the standard AAPCS64), an 8-byte slot each.
+
+  The area is rounded up to 16 bytes and freed after the call. `__nihil_cvar` keeps its limit of
+  8 arguments in all (`__nihil_cvar takes at most 8 arguments`). Calls with at most 8 of each
+  kind compile to the same bytes as before. With the limit of 16, INTs (and BOOLs) and FLOATs
+  never both go past 8 in the same call (9 + 9 > 16): the compiler handles that case, but no
+  test covers it.
+
+  Not supported on the stack: on macOS a C parameter of 32 or 16 bits (`int`, `unsigned`,
+  `uint32_t`, `short`) past `x7` takes 4 or 2 bytes at its natural alignment, and a `float`
+  (32 bits) past `d7` takes 4 bytes; `__nihil_c` always stores an INT or a FLOAT as 8 bytes, so
+  such a parameter, and every one after it, would be read from the wrong place. (In `x0` …
+  `x7` and `d0` … `d7` they work as before.) A width for each argument is left for a later
+  version.
+
+  Tests: `tests/macos/stack_args.nihil` (`NSBitmapImageRep`, one BOOL at `sp + 0`, then 8-byte
+  values), `tests/macos/stack_args_bools.nihil` (WebKit's `DOMKeyboardEvent`
+  `initKeyboardEvent:…metaKey:`: four BOOLs at `sp + 0` … `sp + 3`, read back by their getters,
+  so 8-byte slots would fail), `tests/macos/stack_args_mix.nihil` (FLOATs past `d7`, INTs past
+  `x7` with FLOATs in between, a nested call, read back by the variadic `stringWithFormat:`) and
+  `tests/macos/errors/c_too_many`, `cvar_too_many`, `float_too_many`.
 - **4 bytes at an address** (stage 1, Unreleased (v4.22), native compiler only: `-native` and
   `-native-linux`, ARM64), to fill memory another program reads, such as the GPU's vertex and
   uniform buffers (`float` and `uint32_t` in Metal):
@@ -2147,6 +2177,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
 | **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
 | **Unreleased (v4.22):** FLOAT arguments in `d0` … `d7` and FLOAT results (`__nihil_cf`, `__nihil_chfa`) in the calls by name (§16) | The system's graphics and math functions take and return doubles (`atan2`, `sqrt`, `CGSize`, `CGRect`), and a FLOAT went in an `x` register, where they do not look. The two kinds are counted apart, as AAPCS64 says, so a struct of doubles is its fields in order |
+| **Unreleased (v4.22):** up to 16 arguments in the calls by name, the ones past `x7` and `d7` on C's stack (§16) | Some of the system's methods take more than 8 (`NSBitmapImageRep`'s initializer takes 12), and the calls stopped at the registers. The stack follows each platform's rules (Apple: natural sizes, a BOOL one byte; Linux: 8-byte slots), so the system reads what it expects. 16 fits the mask of the operation; `__nihil_cvar` keeps 8, its variable arguments already going on the stack on macOS |
 | **Unreleased (v4.22):** `__nihil_poke_f32`, `__nihil_peek_f32`, `__nihil_poke4`, `__nihil_peek4`: 4 bytes at an address (§16) | The GPU reads its vertices and uniforms as 32-bit floats and integers, and memory was written 8 bytes (`__nihil_poke8`) or one byte at a time: a float32 could only be made by rounding a double's bits by hand, in INTs. The hardware converts in one instruction (`fcvt`), rounding as IEEE-754 says, so the conversion is the machine's and not the program's. Named as the other `__nihil_*` of memory, until the calls to the system get a syntax of their own |
 | **Unreleased (v4.22):** UDP: `udp_open`, `udp_open_all`, `udp_port`, `udp_addr`, `udp_addr_text`, `udp_send`, `udp_receive`, `udp_origin` (§23) | A game server and its clients talk in datagrams: a lost one is not waited for, as TCP waits, and one socket serves every client. The language had only TCP, and a program could not reach `sendto` and `recvfrom` (`__nihil_c` is the native compiler's alone). An address is an INT, resolved once, so the origin of a datagram is compared and kept in a MAP with no text; failures are `_` and `false`, as the rest of §23. Put in only for a program that calls them, so the others keep their bytes |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |

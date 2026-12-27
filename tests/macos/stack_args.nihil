@@ -1,0 +1,23 @@
+// more than 8 arguments in a call by name (AAPCS64, Apple): the ones past x7 go on C's stack, each at
+// its natural size (a BOOL one byte at sp + 0, then 8-byte values aligned to 8)
+@ "sys:AppKit";
+
+cls(n = "") { : __nihil_c("objc_getClass", __nihil_addr(n)); }
+sel(n = "") { : __nihil_c("sel_registerName", __nihil_addr(n)); }
+nsstr(s = "") { : __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithUTF8String:"), __nihil_addr(s)); }
+
+w = 37;
+h = 5;
+space = nsstr("NSDeviceRGBColorSpace");
+r = __nihil_c("objc_msgSend", cls("NSBitmapImageRep"), sel("alloc"));
+// 12 arguments: self, _cmd, planes … hasAlpha in x0 … x7; isPlanar, colorSpaceName, bytesPerRow, bitsPerPixel on the stack
+r = __nihil_c("objc_msgSend", r, sel("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:"),
+    0, w, h, 8, 4, true, true, space, w + 16, 8);
+>> r != 0; >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("isPlanar")) & 255; >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("bytesPerRow")); >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("bitsPerPixel")); >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("pixelsWide")); >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("samplesPerPixel")); >> "\n";
+>> __nihil_c("objc_msgSend", r, sel("hasAlpha")) & 255; >> "\n";
+>> __nihil_c("objc_msgSend", __nihil_c("objc_msgSend", r, sel("colorSpaceName")), sel("isEqualToString:"), space) & 255; >> "\n";

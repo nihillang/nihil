@@ -13,7 +13,7 @@ before v2.0.
   - *Why:* programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native
     compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE's Run
 - FLOAT in the calls by name (SPEC §16, native compiler only), as AAPCS64 says: a FLOAT argument goes in the next of
-  `d0` … `d7` and an INT in the next of `x0` … `x7`, counted apart (at most 8 of each); a struct of up to four
+  `d0` … `d7` and an INT in the next of `x0` … `x7`, counted apart; a struct of up to four
   doubles (`CGSize`, `CGRect`) is its fields in order. `__nihil_cf` takes a `double` result (`d0`), `__nihil_chfa`
   one of up to four (`d0` … `d3`, written to 32 bytes at an address), and `__nihil_float_at` takes the bits of an
   INT as a FLOAT. A variable FLOAT argument of `__nihil_cvar` goes on C's stack on macOS. Programs that pass no
@@ -22,6 +22,17 @@ before v2.0.
   `macos/test-native-c.sh`
   - *Why:* the system's math and graphics functions take and return doubles, and a FLOAT went in an `x` register,
     where they do not look
+- Up to 16 arguments in the calls by name (SPEC §16, native compiler only): past `x7` (INT, BOOL) or `d7` (FLOAT),
+  the arguments go on C's stack in order, at their natural size on macOS (a BOOL one byte, the rest 8 bytes aligned
+  to 8, as Apple's ARM64 rules say) and in 8-byte slots on Linux. More than 16 is a compile error;
+  `__nihil_cvar` keeps at most 8. Calls with at most 8 of each kind compile to the same bytes.
+  Not supported on the stack: a 32- or 16-bit C parameter (`int`, `short`) or a `float` past the registers
+  (4 or 2 bytes on macOS; Nihil stores 8). `tests/macos/stack_args` (`NSBitmapImageRep`'s initializer, 12
+  arguments, read back), `stack_args_bools` (four BOOLs at `sp + 0` … `sp + 3`, `DOMKeyboardEvent`),
+  `stack_args_mix` (FLOATs past `d7`, INTs and FLOATs interleaved, a nested call) and
+  `tests/macos/errors/c_too_many`, `cvar_too_many`, `float_too_many`
+  - *Why:* some of the system's methods take more than 8 arguments (`initWithBitmapDataPlanes:…`, 12), and the
+    calls stopped at the registers
 - 4 bytes at an address (SPEC §16, native compiler only): `__nihil_poke_f32(a, x)` writes a FLOAT as a `float`
   (rounded to the nearest, ties to even: `fcvt`; too large → `±inf`, a NaN stays quiet), `__nihil_peek_f32(a)` reads
   one back as a FLOAT (exact), and `__nihil_poke4(a, v)` / `__nihil_peek4(a)` write the low 32 bits of an INT and

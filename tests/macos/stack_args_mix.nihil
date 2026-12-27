@@ -1,0 +1,32 @@
+// more than 8 arguments, mixed kinds: FLOATs past d7 on C's stack, INTs past x7 with FLOATs in
+// between (which go in d0, d1 and do not take a stack slot), and a nested call whose arguments also
+// spill. Read back with NSString stringWithFormat:, which is variadic: on Apple's ARM64 every variadic
+// argument is read from the stack in 8-byte slots, so after the format (x2) the values at x3 … x7 and
+// d0 … d7 are not read and the ones on the stack are. A BOOL is stored in one byte (strb), so the rest
+// of its slot holds whatever was there: it is read with %hhd, which keeps only that byte.
+@ "sys:Foundation";
+
+cls(n = "") { : __nihil_c("objc_getClass", __nihil_addr(n)); }
+sel(n = "") { : __nihil_c("sel_registerName", __nihil_addr(n)); }
+nsstr(s = "") { : __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithUTF8String:"), __nihil_addr(s)); }
+show(o = 0) {
+    p = __nihil_c("objc_msgSend", o, sel("UTF8String"));
+    __nihil_c("write", 1, p, __nihil_c("strlen", p));
+    __nihil_c("write", 1, __nihil_addr("\n"), 1);
+}
+
+// INTs spill, FLOATs 1.5 and 2.5 in d0, d1; 111 at sp + 0, 222 at sp + 8, the BOOL at sp + 16, 333 at sp + 24
+f1 = nsstr("%ld %ld %hhd %ld");
+s = __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithFormat:"), f1, 1, 2, 3, 4, 5, 1.5, 111, 2.5, 222, true, 333);
+show(s);
+// FLOATs spill: d0 … d7 take 0.1 … 0.8, then 9.5 at sp + 0, 10.25 at sp + 8, 11.75 at sp + 16; the INT 77 in x3
+f2 = nsstr("%f %f %f");
+s = __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithFormat:"), f2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 9.5, 77, 10.25, 11.75);
+show(s);
+// one spilled INT: an area of 16 bytes
+f3 = nsstr("%ld");
+s = __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithFormat:"), f3, 1, 2, 3, 4, 5, 424242);
+show(s);
+// nested: calls inside the arguments of a call that spills (the inner ones go before the area is made)
+s = __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithFormat:"), f1, 1, 2, 3, 4, 5, 7, __nihil_c("labs", -8), false, __nihil_c32("abs", -9));
+show(s);

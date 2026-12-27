@@ -1230,8 +1230,9 @@ peek32_intrinsic(f32 = false) {
 // -native only: a function of the system's C library (libSystem) — __nihil_c("name", a1 …) →
 // its result (x0), __nihil_c32 → its int result (32 bits, sign-extended), __nihil_cf → its double
 // result (d0), as a FLOAT. Each argument is pushed: an INT (an address: __nihil_addr) goes in the
-// next of x0 … x7, a FLOAT in the next of d0 … d7, each kind counted apart (AAPCS64); at most 8 of
-// each. A struct of up to 4 doubles (CGSize, CGPoint, CGRect: an HFA) is its fields, one FLOAT
+// next of x0 … x7, a FLOAT in the next of d0 … d7, each kind counted apart (AAPCS64); the ones
+// past x7 or d7 go on C's stack, in order (macOS: each at its natural size and alignment, a BOOL one
+// byte; Linux: an 8-byte slot each); at most 16 in all (__nihil_cvar: 8). A struct of up to 4 doubles (CGSize, CGPoint, CGRect: an HFA) is its fields, one FLOAT
 // each. __nihil_chfa("name", out, a1 …) returns one: d0 … d3 go to the 32 bytes at out (an INT,
 // an address), and d0 is its result. The operation (OP_CCALL: r = the arguments + 256 · (fixed +
 // 1) + 65536 · the FLOAT ones' bits + 2^32 · how the result comes, the name at source[v … v + o))
@@ -1264,22 +1265,23 @@ ccall_intrinsic(ret = 0) {
     ni = 0;
     nf = 0;
     fm = 0;
+    bm = 0;
     * tok_type == ',' {
         next_token();
         pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
         u = expression();
+        n == 16 { error("__nihil_c takes at most 16 arguments"); }
+        var && n == 8 { error("__nihil_cvar takes at most 8 arguments"); }
         u == TYPE_FLOAT {
-            nf == 8 { error("__nihil_c takes at most 8 FLOAT arguments"); }
             fm = fm | (1 << n);
             nf = nf + 1;
         } || {
             // TYPE_UNKNOWN: a method not known yet (§9.2); that pass is redone, and the strict one
             // refuses it, so the code kept always has the argument's own type
             u != TYPE_INT && u != TYPE_BOOL && u != TYPE_UNKNOWN { type_wrong(pi, pl, pn, pli, TYPE_INT, u); }
-            ni == 8 { error("__nihil_c takes at most 8 arguments"); }
+            u == TYPE_BOOL && ni >= 8 { bm = bm | (1 << n); }   // past x7: a BOOL is 1 byte on Apple's stack
             ni = ni + 1;
         }
-        var && n == 8 { error("__nihil_cvar takes at most 8 arguments"); }
         op_push(R_AX);
         n = n + 1;
     }
@@ -1290,6 +1292,7 @@ ccall_intrinsic(ret = 0) {
     ret == 1 { k = OP_CCALL32; }
     rr = n + 256 * (fixed + 1) + 65536 * fm;
     ret >= 2 { rr = rr + ret * 0x100000000; }
+    rr = rr + bm * 0x10000000000;        // bits 40 …: the BOOLs that go on the stack
     op_note(k, rr, name_at, at, name_n);
     call_end = size_code;
     expect(')', "')'");
