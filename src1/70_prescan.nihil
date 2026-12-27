@@ -138,9 +138,9 @@ try_method(ns = 0, nl = 0) {
 }
 
 // tok = name of an external declaration f(x = 0, …) @ "symbol" : result; (SPEC §9.1): the
-// parameters as a method's (same tables), then the C symbol and the result's type (INT, FLOAT or
-// none). It is registered as a method with FLAG_EXTERN; the code pass skips it and a call to it
-// goes to ccall_declared.
+// parameters as a method's (same tables), then the C symbol and the result's type (INT, FLOAT, BOOL,
+// STRING?, an ARRAY of 2 … 4 FLOAT or none). It is registered as a method with FLAG_EXTERN; the code
+// pass skips it and a call to it goes to ccall_declared.
 register_extern(ns = 0, nl = 0) {
     !arm_native { error("external declarations are only for -native"); }
     ns >= 0 { error("an external declaration cannot be a model's method"); }
@@ -164,18 +164,42 @@ register_extern(ns = 0, nl = 0) {
     s_ext_at[k] = tok_start + 1;
     s_ext_n[k] = tok_len - 2;
     next_token();
-    tok_type != ':' { error_expected("':' and the result literal (: 0; : 0.0; or :;)"); }
+    tok_type != ':' { error_expected("':' and the result literal (: 0; : 0.0; : false; : \"\"; : [0.0, 0.0]; or :;)"); }
     next_token();
     ty = TYPE_NONE;
-    tok_type == '-' || (tok_type == T_INT && tok_value != 0) || (tok_type == T_FLOAT && tok_value != 0) {
-        error("the result of an external declaration is 0, 0.0 or nothing (: 0; : 0.0; or :;)");
+    s_ext_hfa[k] = 0;
+    tok_type == '-' || (tok_type == T_INT && tok_value != 0) || (tok_type == T_FLOAT && tok_value != 0)
+      || tok_type == T_TRUE || (tok_type == T_STR && tok_len != 2) {
+        error("the result of an external declaration is 0, 0.0, false, \"\", [0.0, …] or nothing (: 0; : 0.0; : false; : \"\"; : [0.0, 0.0]; or :;)");
     }
     tok_type == T_INT {
         ty = TYPE_INT; next_token();
     } || tok_type == T_FLOAT {
         ty = TYPE_FLOAT; next_token();
+    } || tok_type == T_FALSE {
+        ty = TYPE_BOOL; next_token();            // a C bool: only x0's low byte counts
+    } || tok_type == T_STR {
+        ty = TYPE_OPT | TYPE_STR; next_token();  // a char*: copied to a new STRING, NULL gives _
+    } || tok_type == '[' {
+        next_token();                            // [0.0, 0.0] … [0.0, 0.0, 0.0, 0.0]: an HFA in d0 …
+        m = 0;
+        searching = true;
+        * searching {
+            tok_type != T_FLOAT || tok_value != 0 {
+                error("the result [0.0, …] of an external declaration is 2 to 4 times 0.0 (an HFA: CGSize, CGRect); [0] is not a result");
+            }
+            m = m + 1;
+            next_token();
+            tok_type == ',' { next_token(); } || { searching = false; }
+        }
+        tok_type != ']' { error_expected("',' or ']' in the result [0.0, …]"); }
+        m == 1 { error("the result [0.0] is 1 double: write : 0.0; (a FLOAT, d0); [0.0, …] is 2 to 4 (an HFA)"); }
+        m > 4 { error("the result [0.0, …] has at most 4 doubles (an HFA in d0 … d3); a larger struct comes in memory, not supported"); }
+        s_ext_hfa[k] = m;
+        ty = TYPE_FLOAT | TYPE_ARR;
+        next_token();
     } || tok_type != ';' {
-        error("result false / \"\" / [0.0, …] is not supported yet (PLAT-4b)");
+        error("the result of an external declaration is 0, 0.0, false, \"\", [0.0, …] or nothing (: 0; : 0.0; : false; : \"\"; : [0.0, 0.0]; or :;)");
     }
     tok_type != ';' { error_expected("';' after the external declaration"); }
     s_type[k] = ty;

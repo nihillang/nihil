@@ -1,0 +1,2 @@
+// [0] (INTs) is not a result: a struct of INTs comes in x0, x1
+f(x = 0) @ "abs" : [0];

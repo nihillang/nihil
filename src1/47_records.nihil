@@ -1253,12 +1253,20 @@ ccall_emit(n = 0, fixed = 0, fm = 0, bm = 0, ret = 0, name_at = 0, name_n = 0) {
 }
 
 // tok = name of a call to an external declaration k (SPEC §9.1): each argument checked against its
-// parameter's type and pushed as __nihil_c pushes it; the result is s_type[k] (TYPE_NONE: none)
+// parameter's type and pushed as __nihil_c pushes it; the result is s_type[k] (TYPE_NONE: none):
+// INT, FLOAT, BOOL (x0's low byte), STRING? (a copy of the char*, _ for NULL) or [0.0] (s_ext_hfa[k] doubles)
 ccall_declared(k = 0) {
     next_token();                        // name → "("
     next_token();
     np = s_nparam[k];
     base = s_extra[k];
+    hfa = s_ext_hfa[k];
+    hfa > 0 {                            // [0.0, …]: the ARRAY of N FLOAT, made first, below the arguments
+        op_load(OP_IMM, R_CX, hfa);      // mov ecx, N
+        emit_call_rt(RT_ALLOC);
+        op_sti(R_AX, -16, 4, 0);         // FLOAT: no addresses in it for the collector
+        op_push(R_AX);
+    }
     n = 0;
     ni = 0;
     fm = 0;
@@ -1288,10 +1296,19 @@ ccall_declared(k = 0) {
         put_str("' takes "); put_num(np); put_str(" argument(s)"); error_end();
     }
     ret = 0;
-    s_type[k] == TYPE_FLOAT { ret = 2; }
+    t = s_type[k];
+    t == TYPE_FLOAT { ret = 2; }
+    t == TYPE_BOOL { ret = 4; }          // a C bool: its low byte
+    hfa > 0 { ret = 4 + hfa; }
     ccall_emit(n, -1, fm, bm, ret, s_ext_at[k], s_ext_n[k]);
+    t == (TYPE_OPT | TYPE_STR) {         // a char* → a new STRING, NULL → _ (rax = rdx = 0)
+        op_test(R_AX); p_null = op_jcc(CC_E);                    // test rax, rax ; jz null
+        emit_call_rt(RT_FROM_C);
+        patch_here(p_null);
+        op_zero(R_DX); op_test(R_AX); op_setcc(CC_NE, R_DX);     // xor edx,edx ; test rax,rax ; setne dl
+    }
     expect(')', "')'");
-    : s_type[k];
+    : t;
 }
 
 ccall_intrinsic(ret = 0) {

@@ -10,10 +10,19 @@ before v2.0.
   method whose body is the C function `strlen`; `strlen("hello")` is then a call to C with the code of
   `__nihil_c("strlen", __nihil_addr("hello"))`, each argument checked against its parameter's type and the count
   exact. Parameters INT, FLOAT, BOOL, STRING, `[0]`, `[0.0]`; result `: 0;`, `: 0.0;` or `:;`. `x? =`, `NAME()`, a
-  LIST or map, `@ 4` (PLAT-4c) and a result `false`/`""` (PLAT-4b) are compile errors. `tests/macos/ffi_decl`,
+  LIST or map and `@ 4` (PLAT-4c) are compile errors. `tests/macos/ffi_decl`,
   `tests/macos/errors/ext_*`
   - *Why:* the game calls hundreds of C and Objective-C functions; a name, a type per argument and a check at compile
     time replace `__nihil_c("…", __nihil_addr(…))` written by hand at every call
+- v4.23: the results `false`, `""` and `[0.0, …]` of an external declaration (SPEC §9.1). `: false;` is a C `bool`
+  or Objective-C `BOOL`: only the low byte of `x0` counts (`msg_b(o, s) @ "objc_msgSend" : false;` needs no `& 255`).
+  `: "";` copies the `char*` into a new STRING and is `STRING?`: NULL gives `_`. `: [0.0, 0.0];` to four doubles is an
+  HFA (`CGSize`, `CGRect`): `d0` … `d3` in a new ARRAY of FLOAT. `[0.0]`, more than four, `[0]`, `true` and `"text"`
+  are compile errors. Each `""` or `[0.0, …]` call makes a block (1e6 calls on an Apple silicon Mac at rest: `UTF8String`
+  93 ms against 81 ms with `: 0` and `strlen`; `rectValue` 16 ms against 10 ms with `__nihil_chfa`). Programs that do not use
+  them compile to the same bytes. `tests/macos/ffi_results`, `tests/macos/errors/ext_result_*`
+  - *Why:* a BOOL of Objective-C leaves the bits above its byte undefined, and a `char*` or an `NSRect` had to be read
+    back by hand; NULL is `_` because a C string that is not there is not an empty one
 - `@ "sys:Name";` (SPEC §16, macOS with the native compiler only) makes a framework of the system available to the
   calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it (`dlopen`)
   where the `@` line is, in the order of its top-level code, so its classes exist for `objc_getClass`. A framework
