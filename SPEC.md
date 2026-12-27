@@ -470,6 +470,30 @@ m = max(10, 25);
   `:;` exits with 0. Reaching the end of the file also exits with 0. Output is
   flushed before exiting.
 
+**External declaration** (stage 1, Unreleased (v4.23), native compiler only (`-native`, `-native-linux`)): a method whose body is a
+function of C, called with the same code as `__nihil_c`/`__nihil_cf` (§16).
+
+```text
+strlen(s = "") @ "strlen" : 0;
+atan2(y = 0.0, x = 0.0) @ "atan2" : 0.0;
+usleep(n = 0) @ "usleep" :;
+
+n = strlen("hello");          // 5
+```
+
+- After the `)`: `@`, the C symbol (a STRING), `:` and the result: `0` (an INT,
+  x0), `0.0` (a FLOAT, d0) or nothing (`:;`, no value: only a command).
+- Each parameter is INT, FLOAT, BOOL, STRING, `[0]` or `[0.0]`; an optional
+  parameter (`x? =`), a record (`NAME()`) and a LIST or map are compile errors.
+  A STRING goes as the address of its bytes and `[0]`/`[0.0]` as the address of
+  the first element, as `__nihil_addr` gives them; C must not keep them.
+- A call has exactly the declared number of arguments (at most 16), each of its
+  parameter's type, with no defaults; the registers and C's stack are those of
+  §16, and the code is the same as the `__nihil_c` call's.
+- `@ 4` (a C width) on a parameter and a result `false`, `""` or `[0.0, …]` are
+  not supported yet (compile errors). Outside the native compiler (`-native`,
+  `-native-linux`) an external declaration is a compile error.
+
 ### 9.2 Order, recursion and passes
 
 1. **Prescan (tokens only):** registers the globals and the methods with their
@@ -521,6 +545,7 @@ and the optimizations exist only in stage 1 (§17).
 program         ::= command*
 
 command         ::= method                      (* top level only *)
+                  | extern                      (* top level only; -native and -native-linux, §9.1 *)
                   | model                       (* top level only, §20 *)
                   | ">>"  expression ";"
                   | "!>>" expression ";"
@@ -543,6 +568,8 @@ command         ::= method                      (* top level only *)
                   | "@" STRING ";"              (* inclusion, §16 *)
 
 method          ::= IDENT "(" [ param ( "," param )* ] ")" block
+extern          ::= IDENT "(" [ eparam ( "," eparam )* ] ")" "@" STRING ":" [ INTEGER | FLOAT ] ";"
+eparam          ::= IDENT "=" ( literal | "[" ( "0" | "0.0" ) "]" )   (* INT, FLOAT, BOOL, STRING, [0] or [0.0] *)
 param           ::= IDENT [ "?" ] "=" ( literal | IDENT "(" ")" | "[" IDENT "(" ")" "]" )
 model           ::= IDENT "=" "@" "[" ( IDENT [ ";" fields ] | fields ) "]" ";"   (* IDENT: the parent, §20.8 *)
 fields          ::= field ( ";" field )* [ ";" ]
@@ -585,6 +612,8 @@ The parser decides in this order:
 2. `IDENT [` … `] =` (scanning for the matching `]`): **indexed assignment**.
 3. At the top level, `IDENT (` … `) {` in declaration form (§9.1): **method
    declaration**.
+   `IDENT (` … `) @` in the same form: **external declaration** (§9.1), up to
+   its `;`.
 4. Otherwise: parse an **expression** and look at the next token:
    - `{` → a block governed by the expression;
    - `IDENT` → a prefixed call (§7.5);
@@ -2183,6 +2212,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **Unreleased (v4.22):** up to 16 arguments in the calls by name, the ones past `x7` and `d7` on C's stack (§16) | Some of the system's methods take more than 8 (`NSBitmapImageRep`'s initializer takes 12), and the calls stopped at the registers. The stack follows each platform's rules (Apple: natural sizes, a BOOL one byte; Linux: 8-byte slots), so the system reads what it expects. 16 fits the mask of the operation; `__nihil_cvar` keeps 8, its variable arguments already going on the stack on macOS |
 | **Unreleased (v4.22):** `__nihil_poke_f32`, `__nihil_peek_f32`, `__nihil_poke4`, `__nihil_peek4`: 4 bytes at an address (§16) | The GPU reads its vertices and uniforms as 32-bit floats and integers, and memory was written 8 bytes (`__nihil_poke8`) or one byte at a time: a float32 could only be made by rounding a double's bits by hand, in INTs. The hardware converts in one instruction (`fcvt`), rounding as IEEE-754 says, so the conversion is the machine's and not the program's. Named as the other `__nihil_*` of memory, until the calls to the system get a syntax of their own |
 | **Unreleased (v4.22):** UDP: `udp_open`, `udp_open_all`, `udp_port`, `udp_addr`, `udp_addr_text`, `udp_send`, `udp_receive`, `udp_origin` (§23) | A game server and its clients talk in datagrams: a lost one is not waited for, as TCP waits, and one socket serves every client. The language had only TCP, and a program could not reach `sendto` and `recvfrom` (`__nihil_c` is the native compiler's alone). An address is an INT, resolved once, so the origin of a datagram is compared and kept in a MAP with no text; failures are `_` and `false`, as the rest of §23. Put in only for a program that calls them, so the others keep their bytes |
+| **Unreleased (v4.23):** external declarations (§9.1) | The game calls hundreds of C and Objective-C functions; a name, a type per argument and a check at compile time replace `__nihil_c("…", __nihil_addr(…))` written by hand at every call |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

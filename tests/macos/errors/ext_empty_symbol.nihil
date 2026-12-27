@@ -1,0 +1,2 @@
+// the C symbol cannot be empty
+f(x = 0) @ "" : 0;

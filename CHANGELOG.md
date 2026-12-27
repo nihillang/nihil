@@ -6,6 +6,14 @@ before v2.0.
 
 ## Unreleased
 
+- v4.23: external declarations (SPEC §9.1, native compiler only (`-native`, `-native-linux`)): `strlen(s = "") @ "strlen" : 0;` declares a
+  method whose body is the C function `strlen`; `strlen("hello")` is then a call to C with the code of
+  `__nihil_c("strlen", __nihil_addr("hello"))`, each argument checked against its parameter's type and the count
+  exact. Parameters INT, FLOAT, BOOL, STRING, `[0]`, `[0.0]`; result `: 0;`, `: 0.0;` or `:;`. `x? =`, `NAME()`, a
+  LIST or map, `@ 4` (PLAT-4c) and a result `false`/`""` (PLAT-4b) are compile errors. `tests/macos/ffi_decl`,
+  `tests/macos/errors/ext_*`
+  - *Why:* the game calls hundreds of C and Objective-C functions; a name, a type per argument and a check at compile
+    time replace `__nihil_c("…", __nihil_addr(…))` written by hand at every call
 - `@ "sys:Name";` (SPEC §16, macOS with the native compiler only) makes a framework of the system available to the
   calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it (`dlopen`)
   where the `@` line is, in the order of its top-level code, so its classes exist for `objc_getClass`. A framework

@@ -1,0 +1,3 @@
+// a parameter of an external declaration is not a record
+P = @[a: INT(4)];
+f(p = P()) @ "abs" : 0;

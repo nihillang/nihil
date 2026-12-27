@@ -1,0 +1,2 @@
+// an external declaration has no optional parameter
+f(x? = 0) @ "abs" : 0;

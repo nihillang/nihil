@@ -1,0 +1,2 @@
+// the result literal is 0, 0.0 or nothing
+f(x = 0) @ "abs" : -1;
