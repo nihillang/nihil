@@ -7,9 +7,13 @@ before v2.0.
 ## Unreleased
 
 - `@ "sys:Name";` (SPEC §16, macOS with the native compiler only) makes a framework of the system available to the
-  calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it when it
-  starts (`dlopen`), so its classes exist for `objc_getClass`. A framework that does not load ends the program with
-  code 1 and a message; outside macOS `-native` it is a compile error. `tests/macos/sys_frameworks`, `sys_missing`
+  calls by name: the assembly asks the linker for `-framework Name` (and `-lobjc`), and the program loads it (`dlopen`)
+  where the `@` line is, in the order of its top-level code, so its classes exist for `objc_getClass`. A framework
+  that does not load ends the program with code 1 and a message; an empty name, `..` and `/` are compile errors (the
+  name is not a path); outside macOS `-native` it is a compile error. `tests/macos/sys_frameworks`, `sys_missing`,
+  `tests/macos/errors/sys_empty`, `sys_dotdot`, `sys_slash`
+  - `@ "std:";` (no library name) is now "no library 'std:'" with code 1, as a missing library; before it was
+    "could not read" with code 2
   - *Why:* programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native
     compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE's Run
 - FLOAT in the calls by name (SPEC §16, native compiler only), as AAPCS64 says: a FLOAT argument goes in the next of

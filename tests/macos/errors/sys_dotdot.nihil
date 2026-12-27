@@ -1,0 +1,3 @@
+// a framework's name is not a path: ".." is refused before the path is normalized
+@ "sys:AppKit/../Foundation";
+>> "never";

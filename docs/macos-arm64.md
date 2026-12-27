@@ -12,7 +12,7 @@ run on macOS 11 and later (`-mmacosx-version-min=11.0`; without it clang stamps 
 version).
 
     macos/nihil-native prog.nihil [out]   what `nihil` does (./nihilc1.sh too, in the repository)
-    macos/test-native-c.sh                tests/ and tests/stage1/ this way (NIHIL_O0=1, NIHIL_GC_TORTURE=1)
+    macos/test-native-c.sh                tests/, tests/stage1/ and tests/macos/ this way (NIHIL_O0=1, NIHIL_GC_TORTURE=1)
     macos/ci-native.sh                    the compiler from the latest release's, its fixed point, the tests
     macos/dev.sh [TEST…]                  src1/ built natively, then the named tests of tests/stage1/
     macos/same-bytes.sh                   a refactor's guard: the x86-64 output, byte for byte, against a reference

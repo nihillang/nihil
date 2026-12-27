@@ -1,0 +1,3 @@
+// a framework's name is not a path: no "/"
+@ "sys:AppKit/Headers";
+>> "never";
