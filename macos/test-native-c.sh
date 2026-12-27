@@ -1,5 +1,6 @@
 #!/bin/bash
-# test-native-c.sh — the test battery (tests/, tests/stage1/ and the macOS-only tests/macos/) compiled straight into ARM64 by the
+# test-native-c.sh — the test battery (tests/, tests/stage1/ and the macOS-only tests/macos/, its errors/
+# compile errors) compiled straight into ARM64 by the
 # compiler (-native), its runtime Nihil (src1/native.nihil), linked with libSystem alone. Compared with
 # each test's .out, .code and .stderr (SPEC §13).
 #   NIHIL_O0=1: no optimizations; NIHILC1_NATIVE=path: another native compiler
@@ -27,6 +28,14 @@ for src in tests/*.nihil tests/stage1/*.nihil tests/macos/*.nihil; do
   if [ "$code" != "$exp" ]; then failed=$((failed + 1)); echo "FAILED  $src: exit $code, expected $exp $(head -c 120 $T/$n.err)"; continue; fi
   if ! cmp -s $T/$n.out $T/$n.exp; then failed=$((failed + 1)); echo "FAILED  $src: output differs"; diff $T/$n.exp $T/$n.out | head -6; continue; fi
   if [ -f $name.stderr ] && ! cmp -s $T/$n.err $name.stderr; then failed=$((failed + 1)); echo "FAILED  $src: stderr differs"; diff $name.stderr $T/$n.err | head -4; continue; fi
+  ok=$((ok + 1))
+done
+# tests/macos/errors/NAME.nihil: compiling must fail, with NAME.err in the message (as tests/run.sh)
+for src in tests/macos/errors/*.nihil; do
+  [ -e "$src" ] || continue
+  n=$(echo $src | tr / _); name=${src%.nihil}
+  if printf "%s\n" "$opt-native $PWD/$src" | $native > $T/$n.s 2> $T/$n.msg; then failed=$((failed + 1)); echo "FAILED  $src: should fail, but compiled"; continue; fi
+  if [ -f $name.err ] && ! grep -qF -- "$(cat $name.err)" $T/$n.msg; then failed=$((failed + 1)); echo "FAILED  $src: message: $(cat $T/$n.msg)"; continue; fi
   ok=$((ok + 1))
 done
 echo "$ok passed, $failed failed, $nolink did not link, $skipped did not compile"

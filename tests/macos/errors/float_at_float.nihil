@@ -1,0 +1,2 @@
+// __nihil_float_at takes the bits of an INT
+x = __nihil_float_at(1.5);

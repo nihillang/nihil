@@ -1,0 +1,2 @@
+// the fixed arguments of __nihil_cvar cannot be more than the call passes (300 overflowed into the FLOAT bits)
+__nihil_cvar("printf", 300, __nihil_addr("x"));

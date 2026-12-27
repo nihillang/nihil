@@ -812,6 +812,36 @@ inclusions (§16). `build/runtime.nihil` is generated from `runtime.bin`, and
   `nihil: could not load the framework NAME` on standard error. The name is letters, digits
   and `_`; included more than once, it counts once, like a file. Elsewhere (Linux, x86-64) it is
   a compile error. Tests: `tests/macos/`.
+- **FLOAT in the calls by name** (stage 1, Unreleased (v4.22), native compiler only): the
+  calls follow the ARM64 procedure call standard (AAPCS64), as the system's functions expect. In
+  `__nihil_c("name", …)`, `__nihil_c32` and `__nihil_cvar`, an INT (or BOOL) argument goes in the
+  next of `x0` … `x7` and a FLOAT argument in the next of `d0` … `d7`, each kind counted apart:
+  `__nihil_c("objc_msgSend", v, sel, 3.5, 4.25)` passes `v` and `sel` in `x0`, `x1` and the two
+  doubles in `d0`, `d1`. At most 8 of each; more is a compile error. A struct of up to four doubles
+  (`CGSize`, `CGPoint`, `CGRect`: a homogeneous floating-point aggregate, HFA) is passed as its
+  fields, one FLOAT each, in order. Results:
+  - `__nihil_cf("name", …)` → FLOAT: a `double` result (`d0`), as `__nihil_cf("atan2", y, x)`;
+  - `__nihil_chfa("name", out, …)` → FLOAT: an HFA result. `d0` … `d3` go to the 32 bytes at `out`
+    (an INT, an address: `calloc`), and the result is `d0`. `out` must have **32 bytes even for a
+    struct of two doubles**: all four registers are written, and the bytes past the struct's
+    fields hold whatever the function left in them (undefined). `[v sizeValue]` leaves the width at
+    `out` and the height at `out + 8`; a `CGRect`, its four fields;
+  - `__nihil_float_at(INT)` → FLOAT takes the 64 bits of an INT as a FLOAT (no code; anything but
+    an INT is a compile error), and `__nihil_addr(FLOAT)` → INT the other way, to read and write the
+    doubles of `out`.
+
+  Each argument goes by its own type: a call to a method declared further down, whose type is
+  not known in the first pass (§9.2), goes as that type once the pass is redone. `__nihil_cvar`'s
+  number of fixed arguments cannot be more than the arguments the call passes (a compile error).
+
+  With `__nihil_cvar` on macOS, a variable FLOAT argument goes on C's stack as 8 bytes, as an INT
+  does (`snprintf(buf, 64, "%.3f", 2.5)`); on Linux the variable arguments go in registers like
+  the fixed ones. Not supported: a `float` (32 bits) argument or result, a struct passed or
+  returned in memory (larger than 16 bytes and not an HFA, such as `CGAffineTransform`, 6 doubles,
+  returned through `x8`), arguments past the eighth of either kind (on the stack) and, with
+  `__nihil_cvar`, more than 8 arguments in all. Programs that pass no FLOAT compile to the same
+  bytes as before. Tests: `tests/macos/float_args.nihil` (`sqrt`, `atan2`, `fma`, `ldexp`,
+  `snprintf`, `NSValue` with an `NSSize` and an `NSRect`, `CGRectUnion` with 8 doubles).
 - Error messages point to the original file and line, e.g.
   `nihilc: src1/lexer.nihil:12:5: …` and `it is created on line 2 in util.nihil`.
 - Implementation: each file is read into the raw-files arena and copied into the
@@ -2043,6 +2073,7 @@ task, and a jump over where the task starts: `call f`, then the task's end.
 | **v4.13:** macOS compiles with `-native` (the compiler writes ARM64 itself); maps look a key up once to update it | One way per platform, each native: the translator of the x86-64 code stays one version as a fallback, then goes. A map keeps the slot its last read looked at, checked before use, so no program sees a difference but its speed |
 | **v4.14:** maps add to a key in one call; `@>> path, rows` writes in parts; the native collector skips what holds no address | Speed and memory only: the fused map update is taken only where nothing could tell it from a read and a write, and the table is written the same way (a temporary, synced and renamed) with the same errors. The translator stays one more version |
 | **v4.21:** `@ "sys:Name";` makes a framework of macOS available (§16) | Programs that open a window or use the GPU call AppKit, QuartzCore and Metal by name, and the native compiler linked with libSystem alone, so they needed a link by hand and did not run from the IDE. `@ "…:"` already names something that is not a file (`std:`); the linker keeps only the frameworks whose symbols the code names, and classes are looked up by name, so the program also loads each one when it starts |
+| **Unreleased (v4.22):** FLOAT arguments in `d0` … `d7` and FLOAT results (`__nihil_cf`, `__nihil_chfa`) in the calls by name (§16) | The system's graphics and math functions take and return doubles (`atan2`, `sqrt`, `CGSize`, `CGRect`), and a FLOAT went in an `x` register, where they do not look. The two kinds are counted apart, as AAPCS64 says, so a struct of doubles is its fields in order |
 | **v4.20:** `argv()` in `std:env.nihil`: the arguments a program was started with; `NAME.args` in the test suite | A program could not read its command line, so a tool with options (`run --ticks 4`) needed a second program in another language to turn them into a file or the standard input. On Linux the kernel lays them out in /proc/self/cmdline, as it does the environment in /proc/self/environ (which `env` already reads), and macOS's runtime gives the same file from `_NSGetArgv`. Not `args`: that name is a parameter in `std:mcp.nihil` and in programs, and a library method would collide with it |
 | **v4.19:** `std:math.nihil`: `sqrt` (correctly rounded), `ln`, `isqrt`, `mulmod`, `powmod`, `is_prime` | Programs about numbers each wrote their own square root and logarithm, and `a * b % n` silently overflows once `n` passes 2^31.5: modular arithmetic needs the 128-bit product, built here from 32-bit halves (Montgomery multiplication), so that a deterministic Miller-Rabin covers every INT |
 | **v4.18:** a record's header is one word: no length word | A record's fields are read by its model's schema, never by a length: once the prelude went through a record contract of its own, the word was carried by every record for nothing. A record is the block of an ARRAY of n − 1 slots from its length word on, so the allocator and the collectors stay the same but for scanning a block from its second word |

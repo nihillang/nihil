@@ -2598,11 +2598,26 @@ arm_op(i = 0) {
     k == OP_CALL_RT { arm_call_rt(v); :; }
     k == OP_CCALL || k == OP_CCALL32 {
         n = r & 255;
-        fixed = (r >> 8) - 1;              // -1: no variable arguments
-        j = n;
-        * j > 0 { j = j - 1; a_pop(j); }   // the last argument is on top
+        fixed = ((r >> 8) & 255) - 1;      // -1: no variable arguments
+        fm = (r >> 16) & 0xFFFF;           // the FLOAT arguments (bits)
+        ret = r >> 32;                     // 2: a double (d0), 3: an HFA (d0 … d3 to out)
         nv = 0;
         fixed >= 0 && !arm_linux { nv = n - fixed; }   // macOS: the variable ones on the stack; Linux: in registers
+        fm == 0 {
+            j = n;
+            * j > 0 { j = j - 1; a_pop(j); }   // the last argument is on top
+        } || {
+            nr = n - nv;                       // in registers: INTs in x0 …, FLOATs in d0 …, counted apart
+            gi = 0; fi = 0; j = 0;
+            * j < nr { (fm >> j) & 1 == 1 { fi = fi + 1; } || { gi = gi + 1; } j = j + 1; }
+            j = n;
+            * j > 0 {
+                j = j - 1;
+                j >= nr { a_pop(j); }           // a variable one (macOS): to C's stack, below
+                || (fm >> j) & 1 == 1 { fi = fi - 1; a_pop(16); a_ins("fmov d"); a_num(fi); a_str(", x16"); a_nl(); }
+                || { gi = gi - 1; a_pop(gi); }
+            }
+        }
         room = 16 * ((nv + 1) / 2);
         room > 0 {
             a_ins("sub sp, sp, #"); a_num(room); a_nl();
@@ -2611,7 +2626,9 @@ arm_op(i = 0) {
         }
         a_ins("bl _"); q = 0; * q < o { a_byte(source[v + q]); q = q + 1; } a_nl();
         room > 0 { a_ins("add sp, sp, #"); a_num(room); a_nl(); }
-        k == OP_CCALL32 { a_line("sxtw x9, w0"); } || { a_line("mov x9, x0"); }
+        ret == 3 { a_pop(16); a_line("stp d0, d1, [x16]"); a_line("stp d2, d3, [x16, #16]"); }   // out
+        ret >= 2 { a_line("fmov x9, d0"); }
+        || k == OP_CCALL32 { a_line("sxtw x9, w0"); } || { a_line("mov x9, x0"); }
         :;
     }
     k == OP_ALU { arm_alu(v, r, o); :; }

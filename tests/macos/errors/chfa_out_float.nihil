@@ -1,0 +1,2 @@
+// the out of __nihil_chfa is an address, an INT
+x = __nihil_chfa("f", 1.0, 2.0);

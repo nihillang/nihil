@@ -1,0 +1,61 @@
+// FLOAT in the calls by name (AAPCS64): a FLOAT argument goes in the next of d0 … d7, an INT in the
+// next of x0 … x7, counted apart; __nihil_cf takes a double result (d0), __nihil_chfa a struct of
+// up to 4 doubles (d0 … d3, an HFA: CGSize, CGRect); a variable FLOAT argument goes on C's stack
+@ "sys:Foundation";
+@ "sys:CoreGraphics";
+
+cstr(p = 0) {
+    n = __nihil_c("strlen", p);
+    b = [0 ; n];
+    i = 0;
+    * i < n { b[i] = __nihil_peekb(p + i); i = i + 1; }
+    : $b;
+}
+sel(name = "") { : __nihil_c("sel_registerName", __nihil_addr(name)); }
+at(p = 0, k = 0) { : __nihil_float_at(__nihil_peek(p + 8 * k)); }
+hyp(a = 0.0, b = 0.0) { : __nihil_cf("hypot", a, b); }
+
+// the C library's math (libm in libSystem)
+>> __nihil_cf("sqrt", 2.0); >> "\n";
+>> __nihil_cf("atan2", 1.0, -1.0); >> "\n";
+>> __nihil_cf("atan2", -0.0, -1.0); >> "\n";
+>> __nihil_cf("fma", 2.0, 3.0, 0.5); >> "\n";
+>> __nihil_cf("ldexp", 0.75, 4); >> "\n";                 // double in d0, int in w0
+>> __nihil_cf("sqrt", -1.0); >> "\n";
+s = 0.0;
+k = 1;
+* k <= 4 { s = s + hyp(.k * 3.0, .k * 4.0); k = k + 1; }
+>> s; >> "\n";
+
+// a FLOAT from a method declared further down (its type known from the second pass, §9.2)
+>> __nihil_cf("sqrt", late()); >> "\n";
+
+// the bits of a FLOAT and back
+>> __nihil_addr(1.0) == 0x3FF0000000000000; >> "\n";
+>> __nihil_float_at(0x4004000000000000); >> "\n";
+
+// a variable FLOAT argument: on C's stack (macOS)
+buf = __nihil_c("calloc", 1, 64);
+__nihil_cvar("snprintf", 3, buf, 64, __nihil_addr("%.3f|%d|%.2f|%s"), 2.5, 7, 1.25, __nihil_addr("ok"));
+>> cstr(buf); >> "\n";
+
+// Objective-C: NSValue with an NSSize (CGSize, an HFA of 2 doubles: d0, d1)
+v = __nihil_c("objc_msgSend", __nihil_c("objc_getClass", __nihil_addr("NSValue")), sel("valueWithSize:"), 3.5, 4.25);
+out = __nihil_c("calloc", 1, 32);
+w = __nihil_chfa("objc_msgSend", out, v, sel("sizeValue"));
+>> w; >> " "; >> at(out, 0); >> " "; >> at(out, 1); >> "\n";
+>> __nihil_cf("objc_msgSend", v, sel("sizeValue")); >> "\n";   // the width alone: d0
+>> cstr(__nihil_c("objc_msgSend", __nihil_c("NSStringFromSize", 3.5, 4.25), sel("UTF8String"))); >> "\n";
+// a CGRect (an HFA of 4 doubles: d0 … d3)
+r = __nihil_c("objc_msgSend", __nihil_c("objc_getClass", __nihil_addr("NSValue")), sel("valueWithRect:"), 1.5, -2.0, 30.0, 0.125);
+__nihil_chfa("objc_msgSend", out, r, sel("rectValue"));
+>> at(out, 0); >> " "; >> at(out, 1); >> " "; >> at(out, 2); >> " "; >> at(out, 3); >> "\n";
+
+// CoreGraphics: two CGRects, all 8 of d0 … d7
+__nihil_chfa("CGRectUnion", out, 0.0, 0.0, 10.0, 10.0, 5.0, -2.0, 20.0, 3.0);
+>> at(out, 0); >> " "; >> at(out, 1); >> " "; >> at(out, 2); >> " "; >> at(out, 3); >> "\n";
+>> __nihil_c32("CGRectIntersectsRect", 0.0, 0.0, 10.0, 10.0, 5.0, -2.0, 20.0, 3.0) & 255; >> "\n";
+>> __nihil_c32("CGRectIntersectsRect", 0.0, 0.0, 1.0, 1.0, 5.0, 5.0, 1.0, 1.0) & 255; >> "\n";
+__nihil_c("free", out);
+__nihil_c("free", buf);
+late() { : 6.25; }
