@@ -1,0 +1,43 @@
+// The layer of udp.nihil (SPEC §23) for -native (macOS): Linux's calls on a datagram socket, made with
+// macOS's C library. native_mac.nihil, which every program has, makes socket and bind (and poll and
+// close); here what it does not: sendto and recvfrom with an address, getsockname, and the sizes of
+// the socket's buffers. sockaddr_in starts with a length byte on macOS (u8 len, u8 family; Linux: u16
+// family); the port and the address are the same bytes.
+__nihil_udp_sys(n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
+    n == 44 {                                                               // sendto(fd, buf, len, flags, to, 16)
+        __f = 0;
+        a4 & 0x40 != 0 { __f = 0x80; }                                      // MSG_DONTWAIT
+        __to = __nihil_rt_sockaddr(a5);
+        __r = __nihil_rt_res(__nihil_c("sendto", a1, a2, a3, __f, __to, 16));
+        __nihil_c("free", __to);
+        : __r;
+    }
+    n == 45 || n == 51 {                                                    // recvfrom(fd, buf, len, flags, from, &len),
+        __sa = __nihil_c("calloc", 1, 32);                                  // getsockname(fd, addr, &len)
+        __nihil_rt_poke4(__sa + 16, 16);
+        __r = 0;
+        n == 45 {
+            __f = 0;
+            a4 & 0x40 != 0 { __f = 0x80; }
+            __r = __nihil_rt_res(__nihil_c("recvfrom", a1, a2, a3, __f, __sa, __sa + 16));
+        } || {
+            __r = __nihil_rt_res(__nihil_c32("getsockname", a1, __sa, __sa + 16));
+            a5 = a2;
+            a6 = a3;
+        }
+        __r >= 0 && a5 != 0 {                                               // Linux's layout
+            __nihil_rt_pokeb(a5, 0, __nihil_peekb(__sa + 1));
+            __nihil_rt_pokeb(a5, 1, 0);
+            __nihil_c("memcpy", a5 + 2, __sa + 2, 14);
+            a6 != 0 { __nihil_rt_poke4(a6, 16); }
+        }
+        __nihil_c("free", __sa);
+        : __r;
+    }
+    n == 54 && a2 == 1 && (a3 == 7 || a3 == 8) {                            // SO_SNDBUF, SO_RCVBUF
+        __op = 0x1001;
+        a3 == 8 { __op = 0x1002; }
+        : __nihil_rt_res(__nihil_c32("setsockopt", a1, 0xFFFF, __op, a4, a5));
+    }
+    : __nihil_syscall([n, a1, a2, a3, a4, a5, a6]);
+}

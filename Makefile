@@ -74,21 +74,30 @@ asm-check: build/asm
 
 # the prelude (bigint + float_text + prelude) becomes a STRING inside nihilc1
 PRELUDE := src1/bigint.nihil src1/float_text.nihil src1/prelude.nihil
-build/prelude_text.nihil: $(PRELUDE)
+# and UDP (SPEC §23), put after it only in a program that uses it, with its layer for Linux on x86-64
+PRELUDE_UDP := src1/udp.nihil src1/udp_linux.nihil
+build/prelude_text.nihil: $(PRELUDE) $(PRELUDE_UDP)
 	@mkdir -p build
-	{ printf '// generated from $(PRELUDE) — do not edit\nPRELUDE_TEXT = "'; \
+	{ printf '// generated from $(PRELUDE) $(PRELUDE_UDP) — do not edit\nPRELUDE_TEXT = "'; \
 	  cat $(PRELUDE) | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk '{ printf "%s\\n", $$0 }'; \
-	  printf '";\n'; } > $@
+	  printf '";\n'; \
+	  for v in PRELUDE_UDP_TEXT:src1/udp.nihil PRELUDE_UDP_LINUX_TEXT:src1/udp_linux.nihil; do \
+	    printf '%s = "' "$${v%%:*}"; \
+	    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$${v#*:}" | awk '{ printf "%s\\n", $$0 }'; \
+	    printf '";\n'; \
+	  done; } > $@
 
 # the runtime written in Nihil for -native: STRINGs inside nihilc1, put before the prelude: the
 # common part, then the layer of the system (macOS, or Linux on ARM64 with -native-linux), and for
 # Linux the few C functions the runtime calls, written over Linux's calls (src1/nhlibc.s)
-NATIVE := src1/native.nihil src1/native_mac.nihil src1/native_linux.nihil src1/nhlibc.s
+NATIVE := src1/native.nihil src1/native_mac.nihil src1/native_linux.nihil src1/nhlibc.s \
+  src1/udp_mac.nihil src1/udp_native_linux.nihil
 build/native_text.nihil: $(NATIVE)
 	@mkdir -p build
 	{ printf '// generated from $(NATIVE) — do not edit\n'; \
 	  for v in NATIVE_TEXT:src1/native.nihil NATIVE_MAC_TEXT:src1/native_mac.nihil \
-	           NATIVE_LINUX_TEXT:src1/native_linux.nihil NHLIBC_TEXT:src1/nhlibc.s; do \
+	           NATIVE_LINUX_TEXT:src1/native_linux.nihil NHLIBC_TEXT:src1/nhlibc.s \
+	           NATIVE_UDP_MAC_TEXT:src1/udp_mac.nihil NATIVE_UDP_LINUX_TEXT:src1/udp_native_linux.nihil; do \
 	    printf '%s = "' "$${v%%:*}"; \
 	    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$${v#*:}" | awk '{ printf "%s\\n", $$0 }'; \
 	    printf '";\n'; \

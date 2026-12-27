@@ -1,0 +1,2 @@
+s = 0.udp_open() || -1;
+m? = s.udp_receive("50");

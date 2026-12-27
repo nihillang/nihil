@@ -1,0 +1,46 @@
+// UDP (SPEC §23): an echo on 127.0.0.1. The server answers each datagram to where it came from
+// (udp_origin), and the client checks the answer and the address it came from
+s? = 0.udp_open();
+c? = 0.udp_open();
+srv = s || -1;
+cli = c || -1;
+srv < 0 || cli < 0 { !>> "could not open a socket\n"; :: 1; }
+sport = srv.udp_port() || 0;
+cport = cli.udp_port() || 0;
+>> "ports: " + $(sport > 0 && cport > 0 && sport != cport) + "\n";
+to = "127.0.0.1".udp_addr(sport) || 0;
+back = "localhost".udp_addr(cport) || 0;
+>> "addresses: " + $(to.udp_addr_text() == "127.0.0.1:" + $sport) + " " + $(back == ("127.0.0.1".udp_addr(cport) || 1)) + "\n";
+>> "origin before any datagram: " + $(srv.udp_origin() == _) + "\n";
+
+words = ["one", "two", "three"];
+words : w {
+    !cli.udp_send(to, w) { >> "not sent: " + w + "\n"; }
+    m? = srv.udp_receive(1000);
+    from = srv.udp_origin() || 0;
+    >> "server got " + (m || "(nothing)") + " from the client: " + $(from == back) + "\n";
+    srv.udp_send(from, (m || "").upper());
+    r? = cli.udp_receive(1000);
+    >> "client got " + (r || "(nothing)") + " from the server: " + $((cli.udp_origin() || 0) == to) + "\n";
+}
+>> "nothing left: " + $(srv.udp_receive() == _) + "\n";
+>> "origin after _: " + $(srv.udp_origin() == _) + "\n";
+
+// with tasks: the server waits in a task of its own, and the client goes on meanwhile
+serve(n = 0) {
+    i = 0;
+    * i < n {
+        m? = srv.udp_receive(2000);
+        srv.udp_send(srv.udp_origin() || 0, "echo " + (m || "_"));
+        i = i + 1;
+    }
+}
+& serve(2);
+>> "the server waits; the client sends\n";
+cli.udp_send(to, "a");
+r1? = cli.udp_receive(2000);
+cli.udp_send(to, "b");
+r2? = cli.udp_receive(2000);
+>> (r1 || "_") + ", " + (r2 || "_") + "\n";
+srv.close();
+cli.close();

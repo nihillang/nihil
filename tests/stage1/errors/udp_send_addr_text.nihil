@@ -1,0 +1,2 @@
+s = 0.udp_open() || -1;
+s.udp_send("127.0.0.1", "hello");

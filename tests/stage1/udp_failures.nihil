@@ -1,0 +1,35 @@
+// UDP (SPEC §23): what fails gives _ or false, never an error of the program, and a datagram to a
+// port nobody has does not stop the socket from serving the others
+s? = 0.udp_open();
+srv = s || -1;
+port = srv.udp_port() || 0;
+>> "the port taken: " + $(port.udp_open() == _) + "\n";
+>> "a port out of range: " + $(70000.udp_open() == _) + ", " + $((-1).udp_open() == _) + "\n";
+all? = 0.udp_open_all();
+>> "every address: " + $(all != _) + "\n";
+(all || -1).close();
+>> "an unknown host: " + $("no.such.host.invalid".udp_addr(9000) == _) + "\n";
+>> "a bad address: " + $("300.1.1.1".udp_addr(9000) == _) + "\n";
+>> "port 0 and 65536: " + $("127.0.0.1".udp_addr(0) == _) + ", " + $("127.0.0.1".udp_addr(65536) == _) + "\n";
+>> "the text of 10.0.0.5:65535: " + ("10.0.0.5".udp_addr(65535) || 0).udp_addr_text() + "\n";
+>> "send to address -1: " + $srv.udp_send(-1, "x") + ", to port 0: " + $srv.udp_send(0x7F0000010000, "x") + "\n";
+
+// a port nobody has: the datagram goes (ICMP says nothing to this socket), and the socket goes on
+g? = 0.udp_open();
+gone = g || -1;
+dead = "127.0.0.1".udp_addr(gone.udp_port() || 0) || 0;
+gone.close();
+c? = 0.udp_open();
+cli = c || -1;
+>> "to a closed port: " + $cli.udp_send(dead, "anyone?") + "\n";
+cli.udp_send("127.0.0.1".udp_addr(port) || 0, "hello");
+m? = srv.udp_receive(1000);
+srv.udp_send(srv.udp_origin() || 0, "back");
+r? = cli.udp_receive(1000);
+>> "the others still served: " + (m || "_") + ", " + (r || "_") + "\n";
+
+// a socket closed, and a number that is no socket
+srv.close();
+>> "receive on a closed socket: " + $(srv.udp_receive(100) == _) + ", its port: " + $(srv.udp_port() == _) + "\n";
+>> "send on a closed socket: " + $srv.udp_send(dead, "x") + "\n";
+>> "receive on the standard input: " + $(0.udp_receive(0) == _) + "\n";

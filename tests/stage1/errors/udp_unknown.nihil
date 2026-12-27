@@ -1,0 +1,2 @@
+s = 0.udp_open() || -1;
+s.udp_listen(9000);

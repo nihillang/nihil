@@ -39,7 +39,14 @@ read_raw(k = 0) {
     k == index_prelude && (!arm_native || wants_prelude) { contents = PRELUDE_TEXT; }
     || k == index_prelude { contents = ""; } || is_std_name(k) { contents = std_text(std_part(k)); }
     || is_sys_name(k) { contents = sys_text(k); } || { contents = @$path; }
-    n = #first + #layer + #contents;
+    udp = "";                              // UDP (SPEC §23) after the prelude, and the layer of its system:
+    udp_layer = "";                        // only for a program that uses it (the others: the same bytes)
+    k == index_prelude && uses_udp {
+        udp = PRELUDE_UDP_TEXT;
+        udp_layer = PRELUDE_UDP_LINUX_TEXT;
+        arm_native { udp_layer = NATIVE_UDP_MAC_TEXT; arm_linux { udp_layer = NATIVE_UDP_LINUX_TEXT; } }
+    }
+    n = #first + #layer + #contents + #udp + #udp_layer;
     size_raw + n >= SIZE_RAW - 1 { error_large(k); }
     start = size_raw;
     i = 0;
@@ -48,6 +55,10 @@ read_raw(k = 0) {
     #layer { raw[start + i] = layer[j]; i = i + 1; j = j + 1; }
     j = 0;
     #contents { raw[start + i] = contents[j]; i = i + 1; j = j + 1; }
+    j = 0;
+    #udp { raw[start + i] = udp[j]; i = i + 1; j = j + 1; }
+    j = 0;
+    #udp_layer { raw[start + i] = udp_layer[j]; i = i + 1; j = j + 1; }
     raw[start + n] = 0;
     size_raw = start + n + 1;
     raw_got = n;
@@ -279,6 +290,10 @@ expand(k = 0, depth = 0) {
         t == '[' { brackets = brackets + 1; }
         t == ']' && brackets > 0 { brackets = brackets - 1; }
         t == '*' && prev == ';' && brackets > 0 { uses_prelude = true; }   // [x ; *]: a LIST
+        t == T_IDENT && prev == '.' && tok_len > 4 && raw[tok_start] == 'u' && raw[tok_start + 1] == 'd'
+            && raw[tok_start + 2] == 'p' && raw[tok_start + 3] == '_' {
+            uses_udp = true;                  // .udp_…(): UDP (SPEC §23), put after the prelude
+        }
         t == '@' && peek_type() != '[' && peek_type() != '{' && braces == 0 && (prev == T_END || prev == ';' || prev == '}') {
             pi = tok_start; pl = tok_len; pn = tok_line; pli = tok_lstart;
             i = tok_lstart;                   // before the "@" on the line: only spaces

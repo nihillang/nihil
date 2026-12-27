@@ -1,0 +1,13 @@
+the port taken: true
+a port out of range: true, true
+every address: true
+an unknown host: true
+a bad address: true
+port 0 and 65536: true, true
+the text of 10.0.0.5:65535: 10.0.0.5:65535
+send to address -1: false, to port 0: false
+to a closed port: true
+the others still served: hello, back
+receive on a closed socket: true, its port: true
+send on a closed socket: false
+receive on the standard input: true

@@ -173,6 +173,7 @@ lines_buf = 0;
 expanding = false;
 uses_prelude = false;   // the program uses FLOAT or <<: it gets the prelude
 uses_tasks = false;
+uses_udp = false;       // the program calls a method udp_…: it gets udp.nihil after the prelude (SPEC §23)
 spawn_next = false;     // the next call_method makes a task (& name(…), 60_commands.nihil)     // a command starts with '&' (SPEC §29): '...' waits as a task, and the end waits for them
 index_prelude = -1;
 name_current = 0;

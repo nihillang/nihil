@@ -1,0 +1,4 @@
+// The layer of udp.nihil (SPEC §23) on Linux on x86-64: its calls are the kernel's, as they are.
+__nihil_udp_sys(n = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0, a6 = 0) {
+    : __nihil_syscall([n, a1, a2, a3, a4, a5, a6]);
+}
