@@ -1,0 +1,2 @@
+// a STRING result is written "" (empty), not another text
+f(x = 0) @ "strerror" : "text";

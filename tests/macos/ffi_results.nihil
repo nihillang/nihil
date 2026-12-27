@@ -1,0 +1,88 @@
+// the results of an external declaration (SPEC §9.1) past 0 and 0.0: false (a C bool: only x0's
+// low byte counts, its other bits are not defined), "" (a char*: copied to a new STRING?, NULL gives
+// _) and [0.0, …] (a struct of 2 to 4 doubles, an HFA in d0 …: a new ARRAY of FLOAT)
+@ "sys:Foundation";
+@ "sys:CoreGraphics";
+cls(name = "") @ "objc_getClass" : 0;
+sel(name = "") @ "sel_registerName" : 0;
+msg(obj = 0, s = 0) @ "objc_msgSend" : 0;
+msg_i(obj = 0, s = 0, n = 0) @ "objc_msgSend" : 0;
+msg_b(obj = 0, s = 0) @ "objc_msgSend" : false;
+msg_bo(obj = 0, s = 0, o = 0) @ "objc_msgSend" : false;
+msg_s(obj = 0, s = 0) @ "objc_msgSend" : "";
+msg_str(obj = 0, s = 0, t = "") @ "objc_msgSend" : 0;
+msg_size(obj = 0, s = 0, w = 0.0, h = 0.0) @ "objc_msgSend" : 0;
+msg_rect(obj = 0, s = 0, x = 0.0, y = 0.0, w = 0.0, h = 0.0) @ "objc_msgSend" : 0;
+msg_r2(obj = 0, s = 0) @ "objc_msgSend" : [0.0, 0.0];
+msg_r4(obj = 0, s = 0) @ "objc_msgSend" : [0.0, 0.0, 0.0, 0.0];
+atol_b(s = "") @ "atol" : false;
+getenv(s = "") @ "getenv" : "";
+strerror(e = 0) @ "strerror" : "";
+CGRectUnion(ax = 0.0, ay = 0.0, aw = 0.0, ah = 0.0, bx = 0.0, by = 0.0, bw = 0.0, bh = 0.0) @ "CGRectUnion" : [0.0, 0.0, 0.0, 0.0];
+
+// BOOL: x0 = 256 (low byte 0) is false, 257 is true, whatever the bits above
+>> atol_b("256"); >> " "; >> atol_b("257"); >> " "; >> atol_b("0"); >> " "; >> atol_b("-256"); >> "\n";
+>> __nihil_c("atol", __nihil_addr("256")) != 0; >> "\n";      // the same x0 read whole: not 0
+num = cls("NSNumber");
+n256 = msg_i(num, sel("numberWithLongLong:"), 256);
+n513 = msg_i(num, sel("numberWithLongLong:"), 513);
+>> msg_b(n256, sel("longLongValue")); >> " "; >> msg_b(n513, sel("longLongValue")); >> "\n";
+>> msg_bo(n256, sel("isEqual:"), n256); >> " "; >> msg_bo(n256, sel("isEqual:"), n513); >> "\n";
+msg_b(n513, sel("longLongValue")) { >> "if: true\n"; }
+!msg_b(n256, sel("longLongValue")) { >> "if: false\n"; }
+
+// STRING: UTF8String, strerror; getenv of a name that is not there gives _
+str = msg_str(cls("NSString"), sel("stringWithUTF8String:"), "Aldareth, ação");
+u? = msg_s(str, sel("UTF8String"));
+>> u; >> " "; >> #(u || ""); >> "\n";
+t = msg_s(str, sel("UTF8String")) || "none";
+>> t + "!"; >> " "; >> (t == "Aldareth, ação"); >> "\n";
+>> strerror(2) || "none"; >> "\n";
+g? = getenv("NIHIL_PLAT4B_NOT_SET");
+>> g == _; >> " "; >> g || "absent"; >> "\n";
+e? = msg_s(msg_str(cls("NSString"), sel("stringWithUTF8String:"), ""), sel("UTF8String"));
+>> e == _; >> " "; >> #(e || "x"); >> "\n";
+
+// HFA: NSValue's sizeValue (2 doubles), rectValue (4), CGRectUnion (4)
+vs = msg_size(cls("NSValue"), sel("valueWithSize:"), 3.5, 4.25);
+s = msg_r2(vs, sel("sizeValue"));
+>> #s; >> " "; >> s[0]; >> " "; >> s[1]; >> "\n";
+vr = msg_rect(cls("NSValue"), sel("valueWithRect:"), 1.5, -2.0, 30.0, 0.125);
+r = msg_r4(vr, sel("rectValue"));
+>> #r; >> " "; >> r[0]; >> " "; >> r[1]; >> " "; >> r[2]; >> " "; >> r[3]; >> "\n";
+>> r[0] + r[2]; >> "\n";
+q = CGRectUnion(0.0, 0.0, 10.0, 10.0, 5.0, -2.0, 20.0, 3.0);
+>> q[0]; >> " "; >> q[1]; >> " "; >> q[2]; >> " "; >> q[3]; >> "\n";
+// each call makes its own ARRAY (and STRING): many of them, the collector running in between
+sum = 0.0;
+i = 0;
+k = 0;
+* i < 20000 {
+    a = msg_r4(vr, sel("rectValue"));
+    sum = sum + a[2];
+    w? = msg_s(str, sel("UTF8String"));
+    k = k + #(w || "");
+    i = i + 1;
+}
+>> sum; >> " "; >> k; >> " "; >> r[2]; >> " "; >> s[1]; >> "\n";
+
+// arguments that allocate while the HFA's ARRAY waits on the stack (x28) below them, each result checked
+big(a = 0.0, b = 0.0, c = 0.0, d = 0.0, e = 0.0, f = 0.0, g = 0.0, h = 0.0, i = 0.0, j = 0.0, x = 0, y = 0, z = 0, w = 0, u = 0, v = 0) @ "CGRectUnion" : [0.0, 0.0, 0.0, 0.0];
+atol_b9(s = "", a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0) @ "atol" : false;
+p = "rect";
+tot = 0.0;
+bad = 0;
+i = 0;
+* i < 3000 {
+    a = msg_r4(vr, sel(p + "Value" + ""));
+    b = msg_r4(vr, sel(("r" + "ect") + ("Val" + "ue")));
+    tot = tot + a[0] + a[1] + a[2] + a[3] + b[2];
+    w? = msg_s(msg_str(cls("NS" + "String"), sel("stringWith" + "UTF8String:"), "x" + $i), sel("UTF8" + "String"));
+    (w || "") != "x" + $i { bad = bad + 1; }
+    i = i + 1;
+}
+>> tot; >> " "; >> bad; >> "\n";
+// past d7 and x7: an HFA result with arguments on C's stack (FLOATs 9 and 10), a BOOL result with INTs there
+q = big(0.0, 0.0, 10.0, 10.0, 5.0, -2.0, 20.0, 3.0, 9.0, 9.0, 1, 2, 3, 4, 5, 6);
+>> q[0]; >> " "; >> q[1]; >> " "; >> q[2]; >> " "; >> q[3]; >> "\n";
+>> atol_b9("256", 1, 2, 3, 4, 5, 6, 7, 8); >> " "; >> atol_b9("257", 1, 2, 3, 4, 5, 6, 7, 8); >> "\n";

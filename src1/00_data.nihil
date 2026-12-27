@@ -134,6 +134,7 @@ RT_ERR_TEXT = 255;      // ?! → rax = a new STRING
 RT_FAIL = 260;          // rax = STRING: a runtime error with that message
 RT_CONCAT_INT = 265;    // rax = STRING, rcx = INT → "…" + $n in one block
 RT_PROF_START = 270;    // rax = STRING with the symbols: samples until the exit (-profile)
+RT_FROM_C = 275;        // rax = a C string (char*), not NULL → a new STRING (SPEC §9.1: a result "")
 last_int_text = -1;     // where the code of the last $ of an INT ends (binary fuses it with a "…" +)
 
 // ---- limits (the same as the stage 0 arenas) ----
@@ -341,6 +342,7 @@ s_regs = [0 ; MAX_SYM];   // methods: saved registers (learned in the previous p
 s_ord = [0 ; MAX_SYM];    // locals: their place among the method's locals (64: none)
 s_ext_at = [0 ; MAX_SYM]; // externals: the C symbol, a position in the source (after the quote)
 s_ext_n = [0 ; MAX_SYM];  // externals: the symbol's length
+s_ext_hfa = [0 ; MAX_SYM]; // externals: a result [0.0, …] of N doubles (an HFA): N, else 0
 s_pref = [0 ; MAX_SYM];   // methods: which locals (bits by s_ord) get registers, learned in the
                           // previous pass from their uses; 0: not known yet, every local may
 decl_w = [0 ; 64];        // the current method's locals: their uses, weighted by loop depth

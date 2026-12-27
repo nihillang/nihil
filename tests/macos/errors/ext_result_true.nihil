@@ -1,0 +1,2 @@
+// a BOOL result is written false (the literal gives the type), not true
+f(x = 0) @ "abs" : true;

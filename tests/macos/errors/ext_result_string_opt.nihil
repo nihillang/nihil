@@ -1,0 +1,3 @@
+// a "" result is STRING?: NULL gives _, so it goes to an optional
+getenv(s = "") @ "getenv" : "";
+h = getenv("HOME");
