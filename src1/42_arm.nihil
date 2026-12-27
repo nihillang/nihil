@@ -2602,9 +2602,59 @@ arm_op(i = 0) {
         n = r & 255;
         fixed = ((r >> 8) & 255) - 1;      // -1: no variable arguments
         fm = (r >> 16) & 0xFFFF;           // the FLOAT arguments (bits)
-        ret = r >> 32;                     // 2: a double (d0), 3: an HFA (d0 … d3 to out)
+        ret = (r >> 32) & 255;             // 2: a double (d0), 3: an HFA (d0 … d3 to out)
+        bm = (r >> 40) & 0xFFFF;           // the BOOLs past x7 (1 byte on Apple's stack)
         nv = 0;
         fixed >= 0 && !arm_linux { nv = n - fixed; }   // macOS: the variable ones on the stack; Linux: in registers
+        // past x7 / d7 (AAPCS64): on C's stack, in order; Apple: each at its own size and alignment
+        // (a BOOL 1 byte, an INT, an address or a FLOAT 8), Linux: 8 bytes each
+        gi = 0; fi = 0; sa = 0; j = 0;
+        * j < n {
+            (fm >> j) & 1 == 1 { fi = fi + 1; fi > 8 { sa = 1; } } || { gi = gi + 1; gi > 8 { sa = 1; } }
+            j = j + 1;
+        }
+        sa == 1 {
+            gi = 0; fi = 0; off = 0; j = 0;
+            * j < n {
+                (fm >> j) & 1 == 1 { fi = fi + 1; fi > 8 { off = (off + 7) / 8 * 8 + 8; } }
+                || {
+                    gi = gi + 1;
+                    gi > 8 && (bm >> j) & 1 == 1 && !arm_linux { off = off + 1; }
+                    || gi > 8 { off = (off + 7) / 8 * 8 + 8; }
+                }
+                j = j + 1;
+            }
+            room = (off + 15) / 16 * 16;     // pass 1 above: how much room; sp stays 16-aligned
+            a_ins("sub sp, sp, #"); a_num(room); a_nl();
+            j = n;                             // pass 2, from the last: each to its place
+            * j > 0 {
+                j = j - 1;
+                // the place of argument j: count again from the first (n <= 16)
+                gi = 0; fi = 0; off = 0; q = 0; at = -1; fl = (fm >> j) & 1 == 1; b1 = false;
+                * q <= j {
+                    (fm >> q) & 1 == 1 { fi = fi + 1; fi > 8 { off = (off + 7) / 8 * 8; q == j { at = off; } off = off + 8; } }
+                    || {
+                        gi = gi + 1;
+                        gi > 8 && (bm >> q) & 1 == 1 && !arm_linux { q == j { at = off; b1 = true; } off = off + 1; }
+                        || gi > 8 { off = (off + 7) / 8 * 8; q == j { at = off; } off = off + 8; }
+                    }
+                    q = q + 1;
+                }
+                at >= 0 {
+                    a_pop(16);
+                    b1 { a_ins("strb w16, [sp, #"); } || { a_ins("str x16, [sp, #"); }
+                    a_num(at); a_str("]"); a_nl();
+                }
+                || fl { a_pop(16); a_ins("fmov d"); a_num(fi - 1); a_str(", x16"); a_nl(); }
+                || { a_pop(gi - 1); }
+            }
+            a_ins("bl _"); q = 0; * q < o { a_byte(source[v + q]); q = q + 1; } a_nl();
+            a_ins("add sp, sp, #"); a_num(room); a_nl();
+            ret == 3 { a_pop(16); a_line("stp d0, d1, [x16]"); a_line("stp d2, d3, [x16, #16]"); }   // out
+            ret >= 2 { a_line("fmov x9, d0"); }
+            || k == OP_CCALL32 { a_line("sxtw x9, w0"); } || { a_line("mov x9, x0"); }
+            :;
+        }
         fm == 0 {
             j = n;
             * j > 0 { j = j - 1; a_pop(j); }   // the last argument is on top

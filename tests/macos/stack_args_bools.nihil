@@ -1,0 +1,25 @@
+// BOOLs past x7 are one byte each on C's stack (Apple's ARM64 rules), not 8-byte slots. WebKit's
+// DOMKeyboardEvent initKeyboardEvent:canBubble:cancelable:view:keyIdentifier:location:ctrlKey:altKey:
+// shiftKey:metaKey: has 12 arguments: self … location in x0 … x7, then ctrlKey, altKey, shiftKey and
+// metaKey at sp + 0, sp + 1, sp + 2 and sp + 3. Read back by the getters. With BOOLs in 8-byte slots
+// altKey, shiftKey and metaKey would be read from the wrong bytes (the pattern 1 1 0 1 breaks).
+// (Legacy WebView: deprecated, still in the SDK; DOMDocument is there right after loadHTMLString:.)
+@ "sys:WebKit";
+
+cls(n = "") { : __nihil_c("objc_getClass", __nihil_addr(n)); }
+sel(n = "") { : __nihil_c("sel_registerName", __nihil_addr(n)); }
+nsstr(s = "") { : __nihil_c("objc_msgSend", cls("NSString"), sel("stringWithUTF8String:"), __nihil_addr(s)); }
+
+wv = __nihil_c("objc_msgSend", __nihil_c("objc_msgSend", cls("WebView"), sel("alloc")), sel("init"));
+fr = __nihil_c("objc_msgSend", wv, sel("mainFrame"));
+__nihil_c("objc_msgSend", fr, sel("loadHTMLString:baseURL:"), nsstr("<p>x</p>"), 0);
+doc = __nihil_c("objc_msgSend", fr, sel("DOMDocument"));
+>> doc != 0; >> "\n";
+ev = __nihil_c("objc_msgSend", doc, sel("createEvent:"), nsstr("KeyboardEvents"));
+>> ev != 0; >> "\n";
+__nihil_c("objc_msgSend", ev, sel("initKeyboardEvent:canBubble:cancelable:view:keyIdentifier:location:ctrlKey:altKey:shiftKey:metaKey:"),
+    nsstr("keydown"), true, true, 0, nsstr("U+0041"), 0, true, true, false, true);
+>> __nihil_c("objc_msgSend", ev, sel("ctrlKey")) & 255; >> " ";
+>> __nihil_c("objc_msgSend", ev, sel("altKey")) & 255; >> " ";
+>> __nihil_c("objc_msgSend", ev, sel("shiftKey")) & 255; >> " ";
+>> __nihil_c("objc_msgSend", ev, sel("metaKey")) & 255; >> "\n";
